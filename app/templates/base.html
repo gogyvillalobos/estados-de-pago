@@ -23,6 +23,7 @@
     {{ item('reportes.estadisticas', 'bi-graph-up-arrow', 'Estadísticas', ep_ == 'reportes.estadisticas') }}
     {{ item('estados.alertas', 'bi-exclamation-triangle', 'Alertas', ep_ == 'estados.alertas') }}
     {{ item('reportes.buscar', 'bi-search', 'Buscador', ep_.startswith('reportes.buscar')) }}
+    {{ item('reportes.informe', 'bi-file-earmark-pdf', 'Informe mensual', ep_ == 'reportes.informe') }}
     <div class="seccion">Gestión</div>
     {{ item('estados.lista', 'bi-files', 'Estados de pago', ep_ in ('estados.lista', 'estados.detalle')) }}
     {{ item('contratos.lista', 'bi-briefcase', 'Contratos', ep_.startswith('contratos.') or ep_ == 'reportes.contrato') }}

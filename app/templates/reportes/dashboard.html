@@ -4,6 +4,7 @@
   <div><h1 class="titulo-pagina">Panel {{ anio }}</h1><div class="subtitulo">Resumen de estados de pago, montos y alertas</div></div>
   <form class="d-flex gap-2 align-items-center">
     <select name="anio" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Año">{% for a in anios %}<option {% if a == anio %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+    <a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ url_for('reportes.informe') }}"><i class="bi bi-file-earmark-pdf"></i><span class="d-none d-sm-inline"> Informe mensual</span></a>
     <a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ url_for('reportes.exportar_anio', anio=anio) }}"><i class="bi bi-file-earmark-excel"></i><span class="d-none d-sm-inline"> Exportar</span></a>
   </form>
 </div>

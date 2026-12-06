@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe EP {{ nombre_mes }} {{ anio }}</title>
+<link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+<link href="/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
+<link href="/vendor/app/app.css?v=3" rel="stylesheet">
+<style>
+  body { background: var(--bs-secondary-bg); }
+  .hoja { max-width: 1050px; margin: 0 auto; background: var(--bs-body-bg); padding: 2.2rem 2.4rem; }
+  .inf-kpi { border: 1px solid var(--bs-border-color); border-radius: .6rem; padding: .6rem .8rem; }
+  .inf-kpi .v { font-weight: 700; font-size: 1.15rem; }
+  .inf-kpi .e { font-size: .7rem; text-transform: uppercase; color: var(--bs-secondary-color); letter-spacing: .03em; }
+  .seccion-ep { border-top: 3px solid #13294b; padding-top: 1rem; margin-top: 1.6rem; }
+  h1 { font-size: 1.45rem; } h2 { font-size: 1.1rem; } h3 { font-size: .9rem; text-transform: uppercase; letter-spacing: .04em; color: var(--bs-secondary-color); margin-top: 1rem; }
+  table { font-size: .78rem; } .num { text-align: right; white-space: nowrap; }
+  .graf-inf { height: 170px; }
+  @page { size: A4; margin: 12mm; }
+  @media print {
+    html, body { background: #fff !important; } .no-print { display: none !important; }
+    .hoja { padding: 0; max-width: none; }
+    .seccion-ep { break-before: page; } .seccion-ep:first-of-type { break-before: auto; }
+    tr, .inf-kpi, .graf-inf { break-inside: avoid; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+<script>try{const t=localStorage.getItem('tema');if(t)document.documentElement.dataset.bsTheme=t;}catch(e){}</script>
+</head>
+<body>
+<div class="no-print sticky-top bg-body border-bottom py-2">
+  <form class="hoja py-0 d-flex flex-wrap gap-2 align-items-center" method="get">
+    <a href="{{ url_for('reportes.dashboard') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Volver</a>
+    <select name="periodo" class="form-select form-select-sm w-auto" onchange="const [a,m]=this.value.split('-');this.form.anio.value=a;this.form.mes.value=m;this.form.submit()">
+      {% for a, m in periodos %}<option value="{{ a }}-{{ m }}" {% if a == anio and m == mes %}selected{% endif %}>{{ meses[m-1] }} {{ a }}</option>{% endfor %}
+    </select>
+    <input type="hidden" name="anio" value="{{ anio }}"><input type="hidden" name="mes" value="{{ mes }}">
+    <select name="contrato" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
+      <option value="">Todos los contratos</option>
+      {% for c in contratos %}<option value="{{ c.id }}" {% if cid == c.id %}selected{% endif %}>{{ c.codigo }}</option>{% endfor %}
+    </select>
+    <button type="button" class="btn btn-sm btn-primary ms-auto" onclick="window.print()"><i class="bi bi-file-earmark-pdf"></i> Descargar PDF / Imprimir</button>
+  </form>
+  <div class="hoja py-0 text-small text-muted mt-1">En la ventana de impresión elige <b>"Guardar como PDF"</b> como destino.</div>
+</div>
+
+<div class="hoja">
+  <div class="d-flex justify-content-between align-items-start">
+    <div><div class="text-muted text-small">Informe mensual de estados de pago</div>
+      <h1 class="mb-0">{{ nombre_mes }} {{ anio }}</h1></div>
+    <div class="text-end text-small text-muted">Generado el {{ generado.strftime('%d-%m-%Y %H:%M') }}<br>por {{ current_user.nombre }}</div>
+  </div>
+
+  {% if not secciones %}
+  <p class="mt-4 text-muted">No hay estados de pago cargados para este período.</p>
+  {% else %}
+  <div class="row g-2 mt-3">
+    <div class="col-6 col-md"><div class="inf-kpi"><div class="e">Estados de pago</div><div class="v">{{ secciones|length }}</div></div></div>
+    <div class="col-6 col-md"><div class="inf-kpi"><div class="e">Monto del período</div><div class="v">{{ totales.periodo|money }}</div></div></div>
+    <div class="col-6 col-md"><div class="inf-kpi"><div class="e">Reajustes netos</div><div class="v">{{ totales.reajuste|money }}</div></div></div>
+    <div class="col-6 col-md"><div class="inf-kpi"><div class="e">Total a facturar</div><div class="v">{{ totales.facturar|money }}</div></div></div>
+    <div class="col-12 col-md"><div class="inf-kpi"><div class="e">Alertas abiertas</div><div class="v"><span class="text-danger">{{ totales.criticas }}</span> <span class="fw-normal text-small">críticas</span> · <span class="text-warning-emphasis">{{ totales.advertencias }}</span> <span class="fw-normal text-small">advert.</span></div></div></div>
+  </div>
+
+  <h3>Resumen por contrato</h3>
+  <table class="table table-sm align-middle">
+    <thead><tr><th>Contrato</th><th>N° EP</th><th>Estado</th><th class="num">Período</th><th class="num">Acumulado</th><th class="num">Avance</th><th class="num">Reajuste</th><th class="num">Total a facturar</th><th class="num">Alertas</th></tr></thead>
+    <tbody>{% for s in secciones %}<tr>
+      <td><b>{{ s.c.codigo }}</b><div class="text-muted" style="font-size:.7rem">{{ s.c.nombre[:60] }}</div></td>
+      <td>{{ s.ep.numero or '—' }}</td><td>{{ s.ep.estado }}</td>
+      <td class="num">{{ s.ep.monto_periodo|money }}</td><td class="num">{{ s.ep.monto_acumulado|money }}</td>
+      <td class="num">{{ s.ind.avance|pct if s.ind and s.ind.avance is not none else '—' }}</td>
+      <td class="num">{{ (s.reaj or {}).get('mes')|money }}</td><td class="num">{{ s.ep.resumen.get('total_facturar')|money }}</td>
+      <td class="num">{{ s.alertas|selectattr('severidad', 'equalto', 'critica')|list|length }} / {{ s.alertas|length }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+
+  {% for s in secciones %}{% set ep = s.ep %}{% set r = ep.resumen %}
+  <section class="seccion-ep">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+      <div><h2 class="mb-0">{{ s.c.codigo }} · EP N° {{ ep.numero or '—' }} · {{ ep.periodo }}</h2>
+        <div class="text-small text-muted">{{ s.c.nombre }}{% if s.c.contratista %} · {{ s.c.contratista }}{% endif %}</div></div>
+      <div class="text-small text-end">Estado: <b>{{ ep.estado }}</b> ({{ ep.dias_en_estado }} días{% if s.plazo and ep.estado != 'Pagado' %}, plazo {{ s.plazo }}{% endif %})<br>
+        Responsable: {{ ep.responsable.nombre if ep.responsable else 'sin asignar' }}</div>
+    </div>
+
+    <div class="row g-3 mt-1">
+      <div class="col-md-6">
+        <h3>Valores del estado de pago</h3>
+        <table class="table table-sm mb-0"><tbody>
+          <tr><td>Acumulado anterior</td><td class="num">{{ ep.monto_anterior|money }}</td></tr>
+          <tr><td>Monto del período</td><td class="num">{{ ep.monto_periodo|money }}</td></tr>
+          <tr><td>Acumulado a la fecha</td><td class="num"><b>{{ ep.monto_acumulado|money }}</b></td></tr>
+          {% if s.reaj %}<tr><td>Reajuste del período{% if s.reaj.pct is not none %} ({{ s.reaj.pct|num(3) }}%){% endif %}</td><td class="num">{{ s.reaj.mes|money }}</td></tr>
+          <tr><td>Reajustes acumulados</td><td class="num">{{ s.reaj.acumulado|money }}</td></tr>{% endif %}
+          {% if r.get('total_neto') is not none %}<tr><td>Total neto</td><td class="num">{{ r.total_neto|money }}</td></tr>{% endif %}
+          {% if r.get('iva') is not none %}<tr><td>IVA</td><td class="num">{{ r.iva|money }}</td></tr>{% endif %}
+          {% if r.get('total_facturar') is not none %}<tr><td><b>Total a facturar</b></td><td class="num"><b>{{ r.total_facturar|money }}</b></td></tr>{% endif %}
+        </tbody></table>
+      </div>
+      <div class="col-md-6">
+        <h3>Avance del contrato</h3>
+        {% if s.ind %}<table class="table table-sm mb-2"><tbody>
+          <tr><td>Monto vigente</td><td class="num">{{ s.ind.vigente|money }}</td></tr>
+          <tr><td>Avance financiero</td><td class="num">{{ s.ind.avance|pct if s.ind.avance is not none else '—' }}{% if s.ind.plazo is not none %} <span class="text-muted">(plazo transcurrido {{ s.ind.plazo|pct }})</span>{% endif %}</td></tr>
+          <tr><td>Saldo por ejecutar</td><td class="num">{{ s.ind.saldo|money }}</td></tr>
+          <tr><td>Promedio últimos 6 meses</td><td class="num">{{ s.ind.promedio|money }}</td></tr>
+          {% if s.ind.agota %}<tr><td>Al ritmo actual el saldo alcanza hasta</td><td class="num">{{ meses[s.ind.agota[1]-1] }} {{ s.ind.agota[0] }}</td></tr>{% endif %}
+          {% if s.c.boleta_vencimiento %}<tr><td>Boleta de garantía vence</td><td class="num {{ 'text-danger fw-bold' if s.c.dias_boleta < 30 }}">{{ s.c.boleta_vencimiento.strftime('%d-%m-%Y') }}</td></tr>{% endif %}
+        </tbody></table>{% endif %}
+        <div class="graf-inf"><canvas data-graf='{{ s.graf|tojson }}'></canvas></div>
+      </div>
+    </div>
+
+    <h3>Alertas abiertas</h3>
+    {% if s.alertas %}<table class="table table-sm"><tbody>{% for a in s.alertas %}
+      <tr><td style="width:92px"><span class="badge text-bg-{{ 'danger' if a.severidad == 'critica' else 'warning' }}">{{ 'Crítica' if a.severidad == 'critica' else 'Advertencia' }}</span></td>
+        <td><b>{{ nombres_alerta.get(a.tipo, a.tipo) }}</b> · {{ a.mensaje }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<p class="text-small text-success mb-1"><i class="bi bi-check-circle"></i> Sin alertas críticas ni advertencias abiertas.</p>{% endif %}
+    {% if s.n_info %}<p class="text-small text-muted">Además hay {{ s.n_info }} aviso(s) informativo(s).</p>{% endif %}
+
+    <div class="row g-3">
+      <div class="col-md-5">
+        <h3>Documentación</h3>
+        {% if s.docs is none %}<p class="text-small text-muted">EP cargado sin zip de documentación.</p>
+        {% else %}<ul class="list-unstyled text-small mb-0">{% for n, ok in s.docs %}
+          <li><i class="bi {{ 'bi-check-circle-fill text-success' if ok else 'bi-x-circle-fill text-danger' }}"></i> {{ n }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+      <div class="col-md-7">
+        <h3>Avance físico vs financiero</h3>
+        {% if s.brechas %}<table class="table table-sm mb-0"><thead><tr><th>Partida</th><th class="num">% físico</th><th class="num">% financiero</th><th class="num">Brecha</th></tr></thead><tbody>
+          {% for f in s.brechas %}<tr><td>{{ f.p.item or '' }} {{ (f.p.descripcion or '')[:40] }}</td><td class="num">{{ f.pct_fisico|pct }}</td><td class="num">{{ f.pct_financiero|pct }}</td><td class="num">{{ '%+.1f'|format(f.brecha) }} pp</td></tr>{% endfor %}
+        </tbody></table>
+        {% else %}<p class="text-small text-success mb-0"><i class="bi bi-check-circle"></i> Sin brechas de 5 puntos o más entre avance físico y financiero.</p>{% endif %}
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+  {% endif %}
+</div>
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/vendor/app/graficos.js?v=3"></script>
+<script>
+document.querySelectorAll('canvas[data-graf]').forEach(cv => {
+  const g = JSON.parse(cv.dataset.graf);
+  const n = g.periodo.length;
+  new Chart(cv, { type: 'bar', data: { labels: g.labels, datasets: [{ label: 'Monto del período', data: g.periodo,
+      backgroundColor: g.periodo.map((_, i) => i === n - 1 ? SERIES[0] : 'rgba(37,125,224,.35)') }] },
+    options: { animation: false, responsive: true, plugins: { legend: { display: false }, title: { display: true, text: 'Monto del período (últimos 12 meses)', align: 'start', font: { size: 11, weight: '600' } },
+      tooltip: { callbacks: { label: c => fmtPesos(c.raw) } } }, scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+});
+window.addEventListener('beforeprint', () => Object.values(Chart.instances).forEach(c => c.resize()));
+</script>
+</body>
+</html>

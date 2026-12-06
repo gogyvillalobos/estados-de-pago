@@ -219,7 +219,7 @@ def test_flujo_aprobacion(app, admin):
         assert ep.estado == "Observado"
         assert ep.historial.count() >= 2
     admin.post(f"/estados/{eid}/responsable", {"responsable_id": "1"}, follow_redirects=True)
-    for url in ("/panel", "/estados?detenidos=1", f"/estados/{eid}"):
+    for url in ("/panel", "/informe", "/informe?anio=2026&mes=1&contrato=1", "/estados?detenidos=1", f"/estados/{eid}"):
         assert admin.get(url).status_code == 200, url
 
 

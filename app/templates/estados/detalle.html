@@ -10,6 +10,7 @@
   <div class="d-flex flex-wrap gap-2">
     {% if anterior %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.detalle', eid=anterior.id) }}"><i class="bi bi-chevron-left"></i> {{ anterior.periodo }}</a>{% endif %}
     {% if siguiente %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.detalle', eid=siguiente.id) }}">{{ siguiente.periodo }} <i class="bi bi-chevron-right"></i></a>{% endif %}
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.informe', anio=ep.anio, mes=ep.mes, contrato=ep.contrato_id) }}"><i class="bi bi-file-earmark-pdf"></i> Informe PDF</a>
     <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_ep', eid=ep.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
     <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.archivo', eid=ep.id) }}"><i class="bi bi-download"></i> Original</a>
   </div>

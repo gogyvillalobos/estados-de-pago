@@ -455,3 +455,59 @@ def estadisticas():
     tipos = Counter(t for (t,) in db.session.query(Alerta.tipo).filter(Alerta.resuelta.is_(False)).all())
     return render_template("reportes/estadisticas.html", indicadores=indicadores, contratos=contratos, sel=sel,
                            graf=graf, tipos=sorted(tipos.items(), key=lambda x: -x[1]))
+
+
+# ---------------- Informe mensual imprimible ----------------
+@bp.route("/informe")
+@login_required
+def informe():
+    from .models import Documento, CATEGORIAS_DOC
+    from .analisis import fisico_financiero, reajuste_ep, NOMBRES_ALERTA
+    ultimo = EstadoPago.query.order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).first()
+    anio = request.args.get("anio", type=int) or (ultimo.anio if ultimo else datetime.now().year)
+    mes = request.args.get("mes", type=int) or (ultimo.mes if ultimo else datetime.now().month)
+    cid = request.args.get("contrato", type=int)
+    q = EstadoPago.query.filter_by(anio=anio, mes=mes).join(Contrato)
+    if cid:
+        q = q.filter(EstadoPago.contrato_id == cid)
+    eps = q.order_by(Contrato.codigo).all()
+    plazos = plazos_flujo()
+    secciones = []
+    for ep in eps:
+        c = ep.contrato
+        hist = c.estados_ordenados()
+        hist = [e for e in hist if (e.anio, e.mes) <= (anio, mes)][-12:]
+        orden = db.case((Alerta.severidad == "critica", 0), (Alerta.severidad == "advertencia", 1), else_=2)
+        alertas = ep.alertas.filter_by(resuelta=False).order_by(orden, Alerta.id).all()
+        presentes = {d.categoria for d in ep.documentos.with_entities(Documento.categoria).all()}
+        brechas = sorted([f for f in fisico_financiero(ep.partidas.all()) if f["brecha"] is not None and abs(f["brecha"]) >= 5],
+                         key=lambda f: -abs(f["brecha"]))[:8]
+        secciones.append({
+            "ep": ep, "c": c, "ind": indicadores_contrato(c, hist), "reaj": reajuste_ep(ep),
+            "alertas": [a for a in alertas if a.severidad != "info"],
+            "n_info": sum(1 for a in alertas if a.severidad == "info"),
+            "docs": [(n, k in presentes) for k, n, req, _ in CATEGORIAS_DOC if req] if presentes else None,
+            "brechas": brechas, "plazo": plazos.get(ep.estado),
+            "graf": {"labels": [f"{MESES[e.mes - 1][:3]} {str(e.anio)[2:]}" for e in hist],
+                     "periodo": [round(e.monto_periodo or 0) for e in hist]},
+        })
+    r = [s["ep"].resumen for s in secciones]
+    totales = {"periodo": sum(s["ep"].monto_periodo or 0 for s in secciones),
+               "reajuste": sum((s["reaj"] or {}).get("mes") or 0 for s in secciones),
+               "facturar": sum(x.get("total_facturar") or 0 for x in r),
+               "criticas": sum(1 for s in secciones for a in s["alertas"] if a.severidad == "critica"),
+               "advertencias": sum(1 for s in secciones for a in s["alertas"] if a.severidad == "advertencia")}
+    periodos = (db.session.query(EstadoPago.anio, EstadoPago.mes).distinct()
+                .order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).all())
+    return render_template("reportes/informe.html", secciones=secciones, anio=anio, mes=mes, cid=cid,
+                           nombre_mes=MESES[mes - 1], totales=totales, periodos=periodos, meses=MESES,
+                           contratos=Contrato.query.order_by(Contrato.codigo).all(),
+                           nombres_alerta=NOMBRES_ALERTA, generado=_hora_chile())
+
+
+def _hora_chile():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("America/Santiago"))
+    except Exception:
+        return datetime.now()
