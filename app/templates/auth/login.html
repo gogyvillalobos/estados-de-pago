@@ -10,8 +10,8 @@
     <div class="card"><div class="card-body p-4">
       <form method="post">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <div class="mb-3"><label class="form-label">Correo</label>
-          <input type="email" name="email" class="form-control" value="{{ email or '' }}" required autofocus></div>
+        <div class="mb-3"><label class="form-label">Usuario o correo</label>
+          <input type="text" name="email" autocapitalize="none" autocomplete="username" class="form-control" value="{{ email or '' }}" required autofocus></div>
         <div class="mb-3"><label class="form-label">Contraseña</label>
           <input type="password" name="password" class="form-control" required></div>
         <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="recordar" id="rec">

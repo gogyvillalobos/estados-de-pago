@@ -123,3 +123,24 @@ def test_roles_y_usuarios(app, admin):
     u3 = Cliente(app)
     r = u3.login("user@test.cl", "Temporal99")
     assert "incorrectos" in r.get_data(as_text=True)
+
+
+def test_admin_desde_variables(tmp_path, monkeypatch):
+    from app import create_app
+    from conftest import Cliente
+    url = f"sqlite:///{tmp_path}/r.db"
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@test.cl")
+    monkeypatch.setenv("ADMIN_PASSWORD", "Inicial123")
+    create_app({"SQLALCHEMY_DATABASE_URI": url, "TESTING": True})
+    # Cambiar las variables (como en Vercel) restablece/crea el admin una sola vez
+    monkeypatch.setenv("ADMIN_EMAIL", "rvillalobos")
+    monkeypatch.setenv("ADMIN_PASSWORD", "OtraClave99")
+    app = create_app({"SQLALCHEMY_DATABASE_URI": url, "TESTING": True})
+    c = Cliente(app)
+    r = c.login("rvillalobos", "OtraClave99")
+    assert "Panel" in r.get_data(as_text=True)
+    # El usuario cambia su clave; un nuevo arranque con las mismas variables no la pisa
+    c.post("/perfil/password", {"actual": "OtraClave99", "nueva": "Nueva777x", "confirmar": "Nueva777x"})
+    app2 = create_app({"SQLALCHEMY_DATABASE_URI": url, "TESTING": True})
+    r = Cliente(app2).login("rvillalobos", "Nueva777x")
+    assert "Panel" in r.get_data(as_text=True)

@@ -6,7 +6,7 @@
 <div class="col-lg-6"><div class="card"><div class="card-body">
 <form method="post">{{ csrf() }}
   <div class="mb-3"><label class="form-label">Nombre *</label><input name="nombre" class="form-control" value="{{ u.nombre or '' }}" required></div>
-  <div class="mb-3"><label class="form-label">Correo *</label><input type="email" name="email" class="form-control" value="{{ u.email or '' }}" required></div>
+  <div class="mb-3"><label class="form-label">Usuario o correo *</label><input type="text" name="email" class="form-control" value="{{ u.email or '' }}" required></div>
   <div class="row"><div class="col mb-3"><label class="form-label">Cargo</label><input name="cargo" class="form-control" value="{{ u.cargo or '' }}"></div>
   <div class="col mb-3"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" value="{{ u.telefono or '' }}"></div></div>
   <div class="mb-3"><label class="form-label">Perfil</label>

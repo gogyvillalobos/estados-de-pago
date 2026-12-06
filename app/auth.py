@@ -45,7 +45,7 @@ def login():
             return redirect(destino)
         fallos.append(time.time())
         _intentos[clave] = fallos
-        flash("Correo o contraseña incorrectos, o usuario inactivo.", "danger")
+        flash("Usuario o contraseña incorrectos, o usuario inactivo.", "danger")
         return render_template("auth/login.html", email=email), 401
     return render_template("auth/login.html")
 

@@ -109,16 +109,37 @@ def load_user(user_id):
 
 
 def _crear_admin_inicial():
-    if Usuario.query.count() > 0:
+    """Crea el administrador definido en ADMIN_EMAIL / ADMIN_PASSWORD.
+
+    Además, si esas variables cambian en Vercel (y se vuelve a desplegar), se aplica una sola vez:
+    se crea o se restablece ese usuario como administrador activo con la nueva contraseña.
+    Así se puede recuperar el acceso sin tocar la base de datos."""
+    import hashlib
+    from .models import Configuracion
+    login = (os.environ.get("ADMIN_EMAIL") or "admin@estadosdepago.cl").lower().strip()
+    password = os.environ.get("ADMIN_PASSWORD") or "CambiarEsta123"
+    huella = hashlib.sha256(f"{login}|{password}".encode()).hexdigest()
+    cfg = db.session.get(Configuracion, "admin_env")
+    hay_usuarios = Usuario.query.count() > 0
+    if hay_usuarios and cfg and cfg.valor == huella:
         return
-    email = os.environ.get("ADMIN_EMAIL", "admin@estadosdepago.cl").lower().strip()
-    password = os.environ.get("ADMIN_PASSWORD", "CambiarEsta123")
-    admin = Usuario(email=email, nombre="Administrador", rol="admin", debe_cambiar_password=True)
+    if hay_usuarios and not cfg and not (os.environ.get("ADMIN_EMAIL") and os.environ.get("ADMIN_PASSWORD")):
+        return
+    admin = Usuario.query.filter_by(email=login).first()
+    if not admin:
+        admin = Usuario(email=login, nombre="Administrador")
+        db.session.add(admin)
+    admin.rol, admin.activo = "admin", True
     admin.set_password(password)
-    db.session.add(admin)
+    # Si se usa la clave por defecto, obligar a cambiarla
+    admin.debe_cambiar_password = not os.environ.get("ADMIN_PASSWORD")
+    if cfg:
+        cfg.valor = huella
+    else:
+        db.session.add(Configuracion(clave="admin_env", valor=huella))
     try:
         db.session.commit()
-    except Exception:  # otra instancia lo creó al mismo tiempo
+    except Exception:  # otra instancia lo hizo al mismo tiempo
         db.session.rollback()
         return
-    print(f"[estados-de-pago] Usuario administrador inicial creado: {email}")
+    print(f"[estados-de-pago] Administrador configurado desde variables de entorno: {login}")

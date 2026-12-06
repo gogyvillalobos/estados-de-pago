@@ -30,8 +30,8 @@ def _guardar_usuario(u, nuevo):
     email = (request.form.get("email") or "").strip().lower()
     nombre = (request.form.get("nombre") or "").strip()
     rol = request.form.get("rol", "usuario")
-    if not email or "@" not in email or not nombre:
-        flash("Nombre y correo válido son obligatorios.", "danger")
+    if not email or " " in email or not nombre:
+        flash("Nombre y usuario (o correo, sin espacios) son obligatorios.", "danger")
         return False
     if rol not in ("admin", "usuario"):
         rol = "usuario"

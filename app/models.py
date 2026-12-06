@@ -234,3 +234,9 @@ class Bitacora(db.Model):
     accion = db.Column(db.String(100), nullable=False)
     detalle = db.Column(db.Text)
     fecha = db.Column(db.DateTime, default=ahora, index=True)
+
+
+class Configuracion(db.Model):
+    __tablename__ = "configuracion"
+    clave = db.Column(db.String(100), primary_key=True)
+    valor = db.Column(db.Text)
