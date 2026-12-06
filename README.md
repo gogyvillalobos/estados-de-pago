@@ -19,7 +19,13 @@ Aplicación web para cargar, analizar y controlar estados de pago (EP) mensuales
   - Las alertas se pueden marcar como resueltas con un comentario (administrador).
 - **Reportes**: panel anual con matriz contrato × mes (con semáforo y meses sin EP), gráfico mensual, ficha por contrato (evolución, avance, saldo, montos por partida y mes) y exportación a Excel (año, contrato o EP).
 
-## Publicarla en Vercel (paso a paso)
+## Publicarla en Vercel con un clic
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fgogyvillalobos%2Festados-de-pago&project-name=estados-de-pago&repository-name=plataforma-estados-de-pago&env=ADMIN_EMAIL,ADMIN_PASSWORD&envDescription=Correo%20y%20contrase%C3%B1a%20inicial%20del%20primer%20administrador%20%28se%20pedir%C3%A1%20cambiarla%20al%20ingresar%29.&stores=%5B%7B%22type%22%3A%22integration%22,%22protocol%22%3A%22storage%22,%22productSlug%22%3A%22neon%22,%22integrationSlug%22%3A%22neon%22%7D%5D)
+
+El botón crea el proyecto en Vercel, una base de datos Neon Postgres gratuita y pide el correo y la contraseña del primer administrador. `SECRET_KEY` es opcional: si no se define, se deriva de la base de datos.
+
+## Publicarla en Vercel (paso a paso, alternativa manual)
 
 Requisitos: una cuenta de GitHub y una cuenta de Vercel (se puede crear con la misma cuenta de GitHub).
 
