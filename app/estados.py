@@ -248,13 +248,41 @@ def api_documento():
     if ep.documentos.filter_by(sha256=sha).first():
         return jsonify({"accion": "omitido", "mensaje": f"{ruta}: ya estaba guardado."})
     partes = ruta.split("/")
-    doc = Documento(estado_pago_id=ep.id, nombre=partes[-1], ruta=ruta,
+    from .documentos_texto import extraer_texto
+    texto = extraer_texto(partes[-1], datos)
+    doc = Documento(estado_pago_id=ep.id, nombre=partes[-1], ruta=ruta, texto=texto,
                     carpeta="/".join(partes[:-1]), categoria=categoria_documento(ruta), tamano=len(datos),
                     sha256=sha, fecha_archivo=_fecha_iso(request.form.get("fecha")), datos=datos,
                     subido_por_id=current_user.id)
     db.session.add(doc)
+    _leer_boleta(ep, doc)
     db.session.commit()
     return jsonify({"accion": "creado", "mensaje": f"{ruta}: guardado en EP {ep.contrato.codigo} {ep.periodo}."})
+
+
+def _leer_boleta(ep, doc):
+    """Si el documento es la boleta de garantía y trae fecha de vencimiento, la registra en el contrato."""
+    from .documentos_texto import detectar_vencimiento
+    if doc.categoria != "boleta" or not doc.texto:
+        return
+    venc = detectar_vencimiento(doc.texto)
+    c = ep.contrato
+    if venc and (not c.boleta_vencimiento or (c.boleta_origen != "manual" and venc > c.boleta_vencimiento)):
+        c.boleta_vencimiento, c.boleta_origen = venc, doc.nombre[:200]
+        registrar("boleta_detectada", f"{c.codigo}: vence {venc:%d-%m-%Y} ({doc.nombre})")
+
+
+def extraer_pendientes(ep):
+    """Extrae el texto de documentos cargados antes de esta función."""
+    from .documentos_texto import extraer_texto
+    for d in ep.documentos.filter(_texto_nulo()).all():
+        d.texto = extraer_texto(d.nombre, d.datos) or ""
+        _leer_boleta(ep, d)
+
+
+def _texto_nulo():
+    from .models import Documento
+    return Documento.texto.is_(None)
 
 
 @bp.route("/api/carpeta", methods=["POST"])
@@ -514,6 +542,7 @@ def asignar_responsable(eid):
 @admin_required
 def reanalizar(eid):
     ep = db.get_or_404(EstadoPago, eid)
+    extraer_pendientes(ep)
     analizar(ep)
     db.session.commit()
     flash("Análisis actualizado.", "success")

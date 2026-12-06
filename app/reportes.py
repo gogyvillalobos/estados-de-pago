@@ -99,13 +99,16 @@ def dashboard():
         "faltantes": sum(len(v) for v in faltantes.values()),
     }
     flujo, detenidos = flujo_aprobacion()
+    boletas = sorted([c for c in Contrato.query.filter(Contrato.activo.is_(True), Contrato.boleta_vencimiento.isnot(None)).all()
+                      if c.dias_boleta <= 60], key=lambda c: c.dias_boleta)
+    sin_boleta = Contrato.query.filter(Contrato.activo.is_(True), Contrato.boleta_vencimiento.is_(None)).count()
     ultimas = EstadoPago.query.order_by(EstadoPago.creado.desc()).limit(8).all()
     criticas = (Alerta.query.filter_by(resuelta=False, severidad="critica").join(EstadoPago)
                 .order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).limit(8).all())
     return render_template("reportes/dashboard.html", anio=anio, anios=anios or [anio], kpis=kpis,
                            contratos=contratos_anio, matriz=matriz, alertas_ep=alertas_ep, faltantes=faltantes,
                            series=series, meses_cortos=[m[:3] for m in MESES], ultimas=ultimas, criticas=criticas,
-                           flujo=flujo, detenidos=detenidos)
+                           flujo=flujo, detenidos=detenidos, boletas=boletas, sin_boleta=sin_boleta)
 
 
 def plazos_flujo():
@@ -319,11 +322,13 @@ def buscar():
     suma_periodo = sum((p.monto_periodo or 0) for p, _, _ in filas)
     docs = []
     if f["q"]:
-        docs = (db.session.query(Documento.id, Documento.nombre, Documento.categoria, EstadoPago, Contrato)
+        docs = (db.session.query(Documento.id, Documento.nombre, Documento.categoria, EstadoPago, Contrato, Documento.texto)
                 .join(EstadoPago, Documento.estado_pago_id == EstadoPago.id)
                 .join(Contrato, EstadoPago.contrato_id == Contrato.id)
-                .filter(db.or_(Documento.nombre.ilike(f"%{f['q']}%"), Documento.ruta.ilike(f"%{f['q']}%")))
-                .order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).limit(200).all())
+                .filter(db.or_(Documento.nombre.ilike(f"%{f['q']}%"), Documento.ruta.ilike(f"%{f['q']}%"),
+                               Documento.texto.ilike(f"%{f['q']}%")))
+                .order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).limit(100).all())
+        docs = [(d, _fragmento(d.texto, f["q"])) for d in docs]
     # Serie mensual de lo encontrado (para el gráfico)
     serie = {}
     for p, ep, c in filas:
@@ -351,6 +356,18 @@ def buscar_exportar():
 
 
 # ---------------- Estadísticas ----------------
+def _fragmento(texto, q, ancho=90):
+    """Trozo del texto del documento alrededor de lo buscado."""
+    if not texto or not q:
+        return None
+    i = texto.lower().find(q.lower())
+    if i < 0:
+        return None
+    ini, fin = max(0, i - ancho), min(len(texto), i + len(q) + ancho)
+    return (("…" if ini else "") + " ".join(texto[ini:i].split()), texto[i:i + len(q)],
+            " ".join(texto[i + len(q):fin].split()) + ("…" if fin < len(texto) else ""))
+
+
 def _fin_de_mes(anio, mes):
     from datetime import date
     import calendar

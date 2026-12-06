@@ -4,3 +4,4 @@ Flask-SQLAlchemy==3.1.1
 SQLAlchemy==2.1.10
 openpyxl==3.1.5
 psycopg[binary]==3.3.9
+pypdf==7.3.0

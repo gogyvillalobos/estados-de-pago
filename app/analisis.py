@@ -34,7 +34,13 @@ NOMBRES_ALERTA = {
     "fisico_vs_financiero": "Avance físico ≠ financiero",
     "cobro_sin_avance": "Cobro sin avance físico",
     "cantidad_sobre_contrato": "Cantidad sobre lo contratado",
+    "f30_periodo": "F30 de otro período",
+    "boleta_vencida": "Boleta de garantía vencida",
+    "boleta_por_vencer": "Boleta de garantía por vencer",
+    "boleta_no_cubre": "Boleta no cubre el plazo",
 }
+
+DIAS_AVISO_BOLETA = 30
 
 # Diferencia mínima entre % físico y % financiero para alertar (puntos porcentuales)
 UMBRAL_FISICO_PP = 5.0
@@ -87,6 +93,7 @@ def analizar(ep: EstadoPago):
     _validar_caratula(acc, ep, resumen_filas)
     _validar_meta(acc, ep)
     _validar_documentos(acc, ep)
+    _validar_boleta(acc, ep)
     _validar_ritmo(acc, ep)
     anterior = ep.anterior()
     if anterior:
@@ -297,6 +304,40 @@ def _validar_documentos(acc, ep):
     if faltan:
         acc.add("advertencia", "documentacion_incompleta",
                 f"Documentación incompleta en el zip del EP: falta {', '.join(faltan)}.")
+    _validar_f30(acc, ep, docs)
+
+
+def _validar_f30(acc, ep, docs):
+    """El F30 / F30-1 debe corresponder al mes del EP o al mes anterior (remuneraciones del mes previo)."""
+    from .documentos_texto import detectar_periodos
+    k = ep.anio * 12 + ep.mes - 1
+    validos = {(k // 12, k % 12 + 1), ((k - 1) // 12, (k - 1) % 12 + 1)}
+    for d in docs:
+        if d.categoria not in ("f30", "f30_1") or not d.texto:
+            continue
+        periodos = detectar_periodos(d.texto)
+        if periodos and not (periodos & validos):
+            txt = ", ".join(f"{MESES[m - 1]} {a}" for a, m in sorted(periodos)[:4])
+            acc.add("advertencia", "f30_periodo",
+                    f"{d.nombre}: el certificado menciona {txt}, que no corresponde a {ep.periodo} "
+                    f"ni al mes anterior.", d.nombre[:100])
+
+
+def _validar_boleta(acc, ep):
+    c = ep.contrato
+    if not c.boleta_vencimiento or ep.siguiente():
+        return  # se controla solo en el último EP del contrato
+    dias = c.dias_boleta
+    v = c.boleta_vencimiento.strftime("%d-%m-%Y")
+    if dias < 0:
+        acc.add("critica", "boleta_vencida", f"La boleta de garantía{' N° ' + c.boleta_numero if c.boleta_numero else ''} "
+                f"venció el {v} (hace {-dias} días).")
+    elif dias <= DIAS_AVISO_BOLETA:
+        acc.add("advertencia", "boleta_por_vencer", f"La boleta de garantía{' N° ' + c.boleta_numero if c.boleta_numero else ''} "
+                f"vence el {v} (en {dias} días).")
+    if c.fecha_termino and c.boleta_vencimiento < c.fecha_termino:
+        acc.add("advertencia", "boleta_no_cubre", f"La boleta de garantía vence el {v}, antes del término del contrato "
+                f"({c.fecha_termino:%d-%m-%Y}).")
 
 
 def _validar_meta(acc, ep):

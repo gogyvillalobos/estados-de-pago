@@ -112,6 +112,11 @@ _COLUMNAS_NUEVAS = [
     ("estados_pago", "archivo_ruta", "TEXT"),
     ("estados_pago", "responsable_id", "INTEGER"),
     ("estados_pago", "fecha_estado", "TIMESTAMP"),
+    ("contratos", "boleta_numero", "VARCHAR(100)"),
+    ("contratos", "boleta_monto", "FLOAT"),
+    ("contratos", "boleta_vencimiento", "DATE"),
+    ("contratos", "boleta_origen", "VARCHAR(200)"),
+    ("documentos", "texto", "TEXT"),
 ]
 
 

@@ -57,6 +57,13 @@
           <li class="d-flex justify-content-between py-1 border-top"><a href="{{ url_for('estados.detalle', eid=ep.id) }}">{{ ep.contrato.codigo }} · {{ ep.periodo }}</a><span>{{ ep.estado }} · <b>{{ dias }}</b>/{{ lim }} días</span></li>{% endfor %}</ul>
         {% else %}<div class="text-small text-success"><i class="bi bi-check-circle"></i> Ningún EP detenido</div>{% endif %}
       </div></div>
+    {% if boletas or sin_boleta %}<div class="card mb-3"><div class="card-header"><i class="bi bi-shield-check"></i> Boletas de garantía</div>
+      <ul class="list-group list-group-flush text-small">{% for c in boletas %}
+        <li class="list-group-item d-flex justify-content-between"><a href="{{ url_for('reportes.contrato', cid=c.id) }}">{{ c.codigo }}</a>
+          <span class="{{ 'text-danger fw-semibold' if c.dias_boleta < 0 else 'text-warning-emphasis' }}">{% if c.dias_boleta < 0 %}<i class="bi bi-x-octagon"></i> Vencida hace {{ -c.dias_boleta }} d{% else %}<i class="bi bi-exclamation-triangle"></i> Vence en {{ c.dias_boleta }} d{% endif %} · {{ c.boleta_vencimiento|fecha(False) }}</span></li>{% endfor %}
+        {% if not boletas %}<li class="list-group-item text-success"><i class="bi bi-check-circle"></i> Ninguna vence en los próximos 60 días</li>{% endif %}
+        {% if sin_boleta %}<li class="list-group-item text-muted">{{ sin_boleta }} contrato(s) activo(s) sin fecha de vencimiento registrada{% if current_user.es_admin %} · <a href="{{ url_for('contratos.lista') }}">registrar</a>{% endif %}</li>{% endif %}
+      </ul></div>{% endif %}
     <div class="card mb-3"><div class="card-header">Alertas críticas recientes</div>
       <ul class="list-group list-group-flush text-small">
       {% for a in criticas %}<li class="list-group-item"><a href="{{ url_for('estados.detalle', eid=a.estado_pago_id) }}"><b>{{ a.estado_pago.contrato.codigo }} · {{ a.estado_pago.periodo }}</b></a><br>{{ a.mensaje }}</li>

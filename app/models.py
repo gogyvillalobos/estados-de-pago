@@ -70,12 +70,23 @@ class Contrato(db.Model):
     fecha_termino = db.Column(db.Date)
     activo = db.Column(db.Boolean, default=True)
     notas = db.Column(db.Text)
+    boleta_numero = db.Column(db.String(100))
+    boleta_monto = db.Column(db.Float)
+    boleta_vencimiento = db.Column(db.Date)
+    boleta_origen = db.Column(db.String(200))  # "manual" o el documento del que se leyó
     # Último mapeo de columnas confirmado (campo -> texto de encabezado), para reutilizarlo
     mapeo_json = db.Column(db.Text)
     creado = db.Column(db.DateTime, default=ahora)
 
     estados = db.relationship("EstadoPago", backref="contrato", lazy="dynamic",
                               cascade="all, delete-orphan")
+
+    @property
+    def dias_boleta(self):
+        if not self.boleta_vencimiento:
+            return None
+        from datetime import date
+        return (self.boleta_vencimiento - date.today()).days
 
     @property
     def mapeo(self):
@@ -295,6 +306,7 @@ class Documento(db.Model):
     sha256 = db.Column(db.String(64), index=True)
     fecha_archivo = db.Column(db.DateTime)
     datos = db.Column(db.LargeBinary)
+    texto = db.Column(db.Text)  # texto extraído (PDF digitales); "" si es escaneado
     subido_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     creado = db.Column(db.DateTime, default=ahora)
 

@@ -221,3 +221,42 @@ def test_flujo_aprobacion(app, admin):
     admin.post(f"/estados/{eid}/responsable", {"responsable_id": "1"}, follow_redirects=True)
     for url in ("/panel", "/estados?detenidos=1", f"/estados/{eid}"):
         assert admin.get(url).status_code == 200, url
+
+
+def _pdf(texto):
+    """PDF mínimo con texto (sin dependencias externas)."""
+    contenido = f"BT /F1 12 Tf 50 700 Td ({texto}) Tj ET".encode("latin-1")
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length %d >>stream\n" % len(contenido) + contenido + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % (len(objs) + 1, x)
+    return out
+
+
+def test_control_documental(app, admin):
+    from app.models import Contrato
+    admin.post("/contratos/nuevo", {"codigo": "C-1", "nombre": "Edificio", "fecha_termino": "2030-12-31"}, follow_redirects=True)
+    subir(admin, excel_simple("Enero 2026", 1), "ene.xlsx", contrato_id="1")
+    with app.app_context():
+        eid = EstadoPago.query.first().id
+    def doc(ruta, texto):
+        return admin.post("/api/documento", {"ep_id": str(eid), "ruta": ruta, "archivo": (io.BytesIO(_pdf(texto)), ruta.split("/")[-1])},
+                          content_type="multipart/form-data").get_json()
+    assert doc("EP/F30-1/certificado.pdf", "Certificado F30-1 periodo Julio 2025")["accion"] == "creado"
+    assert doc("EP/Boleta Garantia/bg.pdf", "Boleta 123 Fecha de vencimiento 15/03/2026")["accion"] == "creado"
+    admin.post(f"/estados/{eid}/reanalizar", {}, follow_redirects=True)
+    with app.app_context():
+        c = db.session.get(Contrato, 1)
+        assert str(c.boleta_vencimiento) == "2026-03-15"
+        tipos = {a.tipo for a in db.session.get(EstadoPago, eid).alertas}
+        assert "f30_periodo" in tipos and "boleta_no_cubre" in tipos
+    r = admin.get("/buscar?q=vencimiento").get_data(as_text=True)
+    assert "bg.pdf" in r and "<mark>" in r
+    assert admin.get("/panel").status_code == 200

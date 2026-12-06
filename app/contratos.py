@@ -43,6 +43,12 @@ def _guardar(c):
     c.fecha_termino = _fecha(request.form.get("fecha_termino"))
     c.activo = bool(request.form.get("activo")) if c.id else True
     c.notas = request.form.get("notas") or ""
+    c.boleta_numero = (request.form.get("boleta_numero") or "").strip() or None
+    c.boleta_monto = a_numero(request.form.get("boleta_monto"))
+    venc = _fecha(request.form.get("boleta_vencimiento"))
+    if venc != c.boleta_vencimiento:
+        c.boleta_origen = "manual" if venc else None
+    c.boleta_vencimiento = venc
     return True
 
 
@@ -65,6 +71,10 @@ def editar(cid):
     c = db.get_or_404(Contrato, cid)
     if request.method == "POST" and _guardar(c):
         registrar("contrato_editado", c.codigo)
+        eps = c.estados_ordenados()
+        if eps:  # la boleta y el plazo se controlan en el último EP
+            from .analisis import analizar
+            analizar(eps[-1])
         db.session.commit()
         flash("Contrato actualizado.", "success")
         return redirect(url_for("reportes.contrato", cid=c.id))

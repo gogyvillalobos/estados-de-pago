@@ -13,6 +13,11 @@
     <div class="col-md-2 mb-3"><label class="form-label">Moneda</label><input name="moneda" class="form-control" value="{{ c.moneda or 'CLP' }}"></div>
     <div class="col-md-3 mb-3"><label class="form-label">Inicio</label><input type="date" name="fecha_inicio" class="form-control" value="{{ c.fecha_inicio or '' }}"></div>
     <div class="col-md-3 mb-3"><label class="form-label">Término</label><input type="date" name="fecha_termino" class="form-control" value="{{ c.fecha_termino or '' }}"></div>
+    <div class="col-12"><div class="fw-semibold text-small text-muted mb-2 mt-1"><i class="bi bi-shield-check"></i> Boleta de garantía</div></div>
+    <div class="col-md-4 mb-3"><label class="form-label">N° boleta</label><input name="boleta_numero" class="form-control" value="{{ c.boleta_numero or '' }}"></div>
+    <div class="col-md-4 mb-3"><label class="form-label">Monto</label><input name="boleta_monto" class="form-control" value="{{ c.boleta_monto|num if c.boleta_monto else '' }}"></div>
+    <div class="col-md-4 mb-3"><label class="form-label">Vencimiento</label><input type="date" name="boleta_vencimiento" class="form-control" value="{{ c.boleta_vencimiento or '' }}">
+      {% if c.boleta_origen and c.boleta_origen != 'manual' %}<div class="form-text">Leída de: {{ c.boleta_origen }}</div>{% endif %}</div>
     <div class="col-12 mb-3"><label class="form-label">Notas</label><textarea name="notas" class="form-control" rows="2">{{ c.notas or '' }}</textarea></div>
   </div>
   {% if c.id %}<div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="activo" id="act" {% if c.activo %}checked{% endif %}>
