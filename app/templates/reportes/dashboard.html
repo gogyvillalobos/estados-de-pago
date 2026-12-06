@@ -47,6 +47,16 @@
       <div class="card-body"><div class="grafico alto-1"><canvas id="gAvance"></canvas></div></div></div>
   </div>
   <div class="col-xl-4">
+    <div class="card mb-3"><div class="card-header d-flex justify-content-between"><span>Flujo de aprobación</span><a class="text-small fw-normal" href="{{ url_for('estados.lista', detenidos=1) }}">Ver detenidos</a></div>
+      <div class="card-body pb-2">
+        <div class="d-flex flex-wrap gap-2 mb-2">{% for e, n in flujo.items() %}
+          <a href="{{ url_for('estados.lista', estado=e) }}" class="text-decoration-none flex-fill text-center border rounded-3 px-2 py-1" style="min-width:80px">
+            <div class="fw-bold fs-5 text-body">{{ n }}</div><div class="text-muted" style="font-size:.7rem">{{ e }}</div></a>{% endfor %}</div>
+        {% if detenidos %}<div class="text-small fw-semibold text-danger mb-1"><i class="bi bi-hourglass-bottom"></i> {{ detenidos|length }} EP sobre el plazo</div>
+        <ul class="list-unstyled text-small mb-0">{% for ep, dias, lim in detenidos[:5] %}
+          <li class="d-flex justify-content-between py-1 border-top"><a href="{{ url_for('estados.detalle', eid=ep.id) }}">{{ ep.contrato.codigo }} · {{ ep.periodo }}</a><span>{{ ep.estado }} · <b>{{ dias }}</b>/{{ lim }} días</span></li>{% endfor %}</ul>
+        {% else %}<div class="text-small text-success"><i class="bi bi-check-circle"></i> Ningún EP detenido</div>{% endif %}
+      </div></div>
     <div class="card mb-3"><div class="card-header">Alertas críticas recientes</div>
       <ul class="list-group list-group-flush text-small">
       {% for a in criticas %}<li class="list-group-item"><a href="{{ url_for('estados.detalle', eid=a.estado_pago_id) }}"><b>{{ a.estado_pago.contrato.codigo }} · {{ a.estado_pago.periodo }}</b></a><br>{{ a.mensaje }}</li>

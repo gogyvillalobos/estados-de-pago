@@ -12,6 +12,17 @@ MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
 
 ESTADOS_EP = ["Recibido", "En revisión", "Observado", "Aprobado", "Pagado"]
 
+# Flujo de aprobación: estado -> (estados siguientes, ¿solo administrador?)
+FLUJO = {
+    "Recibido": [("En revisión", False)],
+    "En revisión": [("Observado", False), ("Aprobado", True)],
+    "Observado": [("En revisión", False)],
+    "Aprobado": [("Pagado", True)],
+    "Pagado": [],
+}
+# Días máximos recomendados en cada estado antes de avisar (editable en Configuración)
+PLAZOS_FLUJO = {"Recibido": 3, "En revisión": 7, "Observado": 10, "Aprobado": 30}
+
 
 def ahora():
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -88,6 +99,9 @@ class EstadoPago(db.Model):
     numero = db.Column(db.Integer)
     estado = db.Column(db.String(30), default="Recibido")
     observaciones = db.Column(db.Text)
+    responsable_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    responsable = db.relationship("Usuario", foreign_keys=[responsable_id])
+    fecha_estado = db.Column(db.DateTime)  # desde cuándo está en el estado actual
 
     # Totales calculados desde las partidas
     monto_contrato = db.Column(db.Float, default=0)
@@ -111,7 +125,7 @@ class EstadoPago(db.Model):
     meta_json = db.Column(db.Text)
 
     subido_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
-    subido_por = db.relationship("Usuario")
+    subido_por = db.relationship("Usuario", foreign_keys=[subido_por_id])
     creado = db.Column(db.DateTime, default=ahora)
     actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
 
@@ -134,6 +148,14 @@ class EstadoPago(db.Model):
     def avance(self):
         base = self.monto_contrato or (self.contrato.monto_contrato if self.contrato else 0)
         return (self.monto_acumulado / base * 100) if base else None
+
+    historial = db.relationship("HistorialEstado", backref="estado_pago", lazy="dynamic",
+                                cascade="all, delete-orphan", order_by="HistorialEstado.fecha.desc()")
+
+    @property
+    def dias_en_estado(self):
+        desde = self.fecha_estado or self.creado
+        return (ahora() - desde).days if desde else 0
 
     @property
     def resumen(self):
@@ -275,3 +297,34 @@ class Documento(db.Model):
     datos = db.Column(db.LargeBinary)
     subido_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     creado = db.Column(db.DateTime, default=ahora)
+
+
+class HistorialEstado(db.Model):
+    __tablename__ = "historial_estados"
+    id = db.Column(db.Integer, primary_key=True)
+    estado_pago_id = db.Column(db.Integer, db.ForeignKey("estados_pago.id"), nullable=False, index=True)
+    desde = db.Column(db.String(30))
+    hasta = db.Column(db.String(30), nullable=False)
+    comentario = db.Column(db.Text)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    usuario = db.relationship("Usuario")
+    fecha = db.Column(db.DateTime, default=ahora)
+
+
+def config_get(clave, defecto=None):
+    c = db.session.get(Configuracion, clave)
+    if not c or c.valor is None:
+        return defecto
+    try:
+        return json.loads(c.valor)
+    except ValueError:
+        return c.valor
+
+
+def config_set(clave, valor):
+    c = db.session.get(Configuracion, clave)
+    texto = json.dumps(valor, ensure_ascii=False)
+    if c:
+        c.valor = texto
+    else:
+        db.session.add(Configuracion(clave=clave, valor=texto))

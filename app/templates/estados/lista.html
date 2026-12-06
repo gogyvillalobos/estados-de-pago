@@ -13,6 +13,7 @@
     {% for a in anios %}<option {% if f_anio == a %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>
   <div class="col-auto"><select name="estado" class="form-select form-select-sm"><option value="">Todos los estados</option>
     {% for e in ESTADOS_EP %}<option {% if f_estado == e %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="detenidos" value="1" id="det" {% if f_detenidos %}checked{% endif %}><label class="form-check-label text-small" for="det">Solo detenidos</label></div></div>
   <div class="col-auto"><button class="btn btn-sm btn-outline-secondary">Filtrar</button></div>
 </form>
 <div class="card"><div class="table-responsive">
@@ -21,7 +22,7 @@
 <tbody>
 {% for ep in estados %}{% set ab = ep.alertas_abiertas() %}
 <tr><td>{{ ep.contrato.codigo }}</td><td><a href="{{ url_for('estados.detalle', eid=ep.id) }}">{{ ep.periodo }}</a></td><td>{{ ep.numero or '' }}</td>
-<td>{{ badge_estado(ep.estado) }}</td><td class="num">{{ ep.monto_anterior|money }}</td><td class="num">{{ ep.monto_periodo|money }}</td>
+<td>{{ badge_estado(ep.estado) }}{% if ep.estado != 'Pagado' %}{% set lim = plazos.get(ep.estado) %}<div class="text-small {{ 'text-danger fw-semibold' if lim and ep.dias_en_estado > lim else 'text-muted' }}">{{ ep.dias_en_estado }} d{% if ep.responsable %} · {{ ep.responsable.nombre.split(' ')[0] }}{% endif %}</div>{% endif %}</td><td class="num">{{ ep.monto_anterior|money }}</td><td class="num">{{ ep.monto_periodo|money }}</td>
 <td class="num">{{ ep.monto_acumulado|money }}</td><td class="num">{{ ep.resumen.get('total_facturar')|money }}</td>
 <td>{% set c = ab.filter_by(severidad='critica').count() %}{% set n = ab.count() %}
   {% if c %}<span class="badge text-bg-danger">{{ c }} críticas</span>{% endif %}{% if n - c %} <span class="badge text-bg-warning">{{ n - c }}</span>{% endif %}{% if not n %}<i class="bi bi-check-circle text-success"></i>{% endif %}</td>

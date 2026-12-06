@@ -196,3 +196,28 @@ def test_zip_api(app, admin):
         a = ep.alertas.filter_by(tipo="documentacion_incompleta").first()
         assert a and "F30" in a.mensaje and "Carátula" not in a.mensaje
     assert admin.get(f"/estados/{eid}").status_code == 200
+
+
+def test_flujo_aprobacion(app, admin):
+    admin.post("/contratos/nuevo", {"codigo": "C-1", "nombre": "Edificio"}, follow_redirects=True)
+    subir(admin, excel_simple("Enero 2026", 1), "ene.xlsx", contrato_id="1")
+    with app.app_context():
+        ep = EstadoPago.query.first()
+        eid, estado = ep.id, ep.estado
+    assert estado == "Recibido"
+    r = admin.post(f"/estados/{eid}/flujo", {"estado": "En revisión", "comentario": ""}, follow_redirects=True)
+    assert r.status_code == 200
+    # Observado exige comentario
+    admin.post(f"/estados/{eid}/flujo", {"estado": "Observado", "comentario": ""}, follow_redirects=True)
+    with app.app_context():
+        assert db.session.get(EstadoPago, eid).estado == "En revisión"
+    admin.post(f"/estados/{eid}/flujo", {"estado": "Observado", "comentario": "Falta F30"}, follow_redirects=True)
+    # Salto no permitido
+    admin.post(f"/estados/{eid}/flujo", {"estado": "Pagado", "comentario": ""}, follow_redirects=True)
+    with app.app_context():
+        ep = db.session.get(EstadoPago, eid)
+        assert ep.estado == "Observado"
+        assert ep.historial.count() >= 2
+    admin.post(f"/estados/{eid}/responsable", {"responsable_id": "1"}, follow_redirects=True)
+    for url in ("/panel", "/estados?detenidos=1", f"/estados/{eid}"):
+        assert admin.get(url).status_code == 200, url

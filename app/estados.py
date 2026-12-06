@@ -6,7 +6,8 @@ from datetime import datetime
 from flask import (Blueprint, render_template, request, redirect, url_for, flash, send_file, abort, jsonify)
 from flask_login import login_required, current_user
 
-from .models import db, Contrato, EstadoPago, Partida, Alerta, CargaTemporal, ESTADOS_EP, MESES
+from .models import (db, Contrato, EstadoPago, Partida, Alerta, CargaTemporal, ESTADOS_EP, MESES, FLUJO,
+                     HistorialEstado, Usuario, ahora)
 from .excel_parser import leer_excel, CAMPOS, normalizar
 from .analisis import analizar
 from .utils import admin_required, registrar
@@ -31,10 +32,16 @@ def lista():
     if estado:
         q = q.filter(EstadoPago.estado == estado)
     estados = q.order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc(), Contrato.codigo).all()
+    from .reportes import plazos_flujo
+    plazos = plazos_flujo()
+    if request.args.get("detenidos"):
+        estados = [e for e in estados if e.estado != "Pagado" and plazos.get(e.estado)
+                   and e.dias_en_estado > plazos[e.estado]]
     anios = sorted({a for (a,) in db.session.query(EstadoPago.anio).distinct()}, reverse=True)
     pendientes = CargaTemporal.query.filter_by(usuario_id=current_user.id).order_by(CargaTemporal.creado).all()
     return render_template("estados/lista.html", estados=estados, contratos=Contrato.query.order_by(Contrato.codigo).all(),
-                           anios=anios, f_contrato=cid, f_anio=anio, f_estado=estado, pendientes=pendientes)
+                           anios=anios, f_contrato=cid, f_anio=anio, f_estado=estado, pendientes=pendientes,
+                           plazos=plazos, f_detenidos=bool(request.args.get("detenidos")))
 
 
 # ---------------- Carga ----------------
@@ -308,7 +315,7 @@ def _confirmar(carga, r):
                     meta_json=json.dumps(meta, ensure_ascii=False, default=str),
                     total_excel_periodo=r.total_excel.get("monto_periodo"),
                     total_excel_acumulado=r.total_excel.get("monto_acumulado"),
-                    subido_por_id=carga.usuario_id)
+                    subido_por_id=carga.usuario_id, fecha_estado=ahora())
     db.session.add(ep)
     db.session.flush()
     campos = [c for c, _ in CAMPOS]
@@ -410,7 +417,12 @@ def detalle(eid):
     checklist = [(nombre, clave in presentes, requerido) for clave, nombre, requerido, _ in CATEGORIAS_DOC
                  if requerido or clave in presentes]
     nombres_cat = {c: n for c, n, _, _ in CATEGORIAS_DOC}
+    from .models import config_get, PLAZOS_FLUJO
+    plazos = {**PLAZOS_FLUJO, **(config_get("plazos_flujo") or {})}
     return render_template("estados/detalle.html", ep=ep, anterior=anterior, siguiente=ep.siguiente(),
+                           transiciones=transiciones_permitidas(ep), historial=ep.historial.all(),
+                           usuarios=Usuario.query.filter_by(activo=True).order_by(Usuario.nombre).all(),
+                           plazo_estado=plazos.get(ep.estado),
                            docs=docs, checklist=checklist, nombres_cat=nombres_cat,
                            partidas=ep.partidas.all(), previas=previas, alertas=alertas,
                            items_con_alerta=items_con_alerta)
@@ -430,8 +442,8 @@ def editar(eid):
     ep.anio, ep.mes = anio, mes
     ep.numero = request.form.get("numero", type=int)
     estado = request.form.get("estado")
-    if estado in ESTADOS_EP:
-        ep.estado = estado
+    if estado in ESTADOS_EP and estado != ep.estado:
+        cambiar_estado(ep, estado, "Cambio manual del administrador")
     ep.observaciones = request.form.get("observaciones", "")
     registrar("ep_editado", f"{ep.contrato.codigo} {ep.periodo} estado={ep.estado}")
     db.session.flush()
@@ -442,6 +454,47 @@ def editar(eid):
         analizar(ep)
     db.session.commit()
     flash("Estado de pago actualizado.", "success")
+    return redirect(url_for("estados.detalle", eid=eid))
+
+
+def cambiar_estado(ep, nuevo, comentario=""):
+    db.session.add(HistorialEstado(estado_pago_id=ep.id, desde=ep.estado, hasta=nuevo, comentario=comentario,
+                                   usuario_id=current_user.id))
+    ep.estado, ep.fecha_estado = nuevo, ahora()
+    registrar("ep_estado", f"{ep.contrato.codigo} {ep.periodo}: {nuevo}" + (f" ({comentario})" if comentario else ""))
+
+
+def transiciones_permitidas(ep):
+    return [destino for destino, solo_admin in FLUJO.get(ep.estado, [])
+            if current_user.es_admin or not solo_admin]
+
+
+@bp.route("/estados/<int:eid>/flujo", methods=["POST"])
+@login_required
+def flujo(eid):
+    ep = db.get_or_404(EstadoPago, eid)
+    nuevo = request.form.get("estado")
+    comentario = (request.form.get("comentario") or "").strip()
+    if nuevo not in transiciones_permitidas(ep):
+        flash("Ese cambio de estado no está permitido para tu perfil.", "danger")
+    elif nuevo == "Observado" and not comentario:
+        flash("Indica qué se observa en el comentario.", "warning")
+    else:
+        cambiar_estado(ep, nuevo, comentario)
+        db.session.commit()
+        flash(f"EP {ep.periodo}: ahora está \"{nuevo}\".", "success")
+    return redirect(url_for("estados.detalle", eid=eid))
+
+
+@bp.route("/estados/<int:eid>/responsable", methods=["POST"])
+@admin_required
+def asignar_responsable(eid):
+    ep = db.get_or_404(EstadoPago, eid)
+    uid = request.form.get("responsable_id", type=int)
+    ep.responsable_id = uid or None
+    registrar("ep_responsable", f"{ep.contrato.codigo} {ep.periodo}: {ep.responsable.email if ep.responsable else '—'}")
+    db.session.commit()
+    flash("Responsable asignado.", "success")
     return redirect(url_for("estados.detalle", eid=eid))
 
 

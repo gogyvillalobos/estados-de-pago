@@ -110,6 +110,8 @@ _COLUMNAS_NUEVAS = [
     ("estados_pago", "archivo_fecha", "TIMESTAMP"),
     ("estados_pago", "archivo_sha", "VARCHAR(64)"),
     ("estados_pago", "archivo_ruta", "TEXT"),
+    ("estados_pago", "responsable_id", "INTEGER"),
+    ("estados_pago", "fecha_estado", "TIMESTAMP"),
 ]
 
 

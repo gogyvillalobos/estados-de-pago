@@ -7,7 +7,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
-from .models import db, Contrato, EstadoPago, Alerta, MESES
+from .models import db, Contrato, EstadoPago, Alerta, MESES, ESTADOS_EP, PLAZOS_FLUJO, config_get
 from .excel_parser import CAMPOS, ETIQUETAS_TXT
 
 bp = Blueprint("reportes", __name__)
@@ -98,12 +98,33 @@ def dashboard():
         "criticas": abiertas.filter_by(severidad="critica").count(),
         "faltantes": sum(len(v) for v in faltantes.values()),
     }
+    flujo, detenidos = flujo_aprobacion()
     ultimas = EstadoPago.query.order_by(EstadoPago.creado.desc()).limit(8).all()
     criticas = (Alerta.query.filter_by(resuelta=False, severidad="critica").join(EstadoPago)
                 .order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).limit(8).all())
     return render_template("reportes/dashboard.html", anio=anio, anios=anios or [anio], kpis=kpis,
                            contratos=contratos_anio, matriz=matriz, alertas_ep=alertas_ep, faltantes=faltantes,
-                           series=series, meses_cortos=[m[:3] for m in MESES], ultimas=ultimas, criticas=criticas)
+                           series=series, meses_cortos=[m[:3] for m in MESES], ultimas=ultimas, criticas=criticas,
+                           flujo=flujo, detenidos=detenidos)
+
+
+def plazos_flujo():
+    return {**PLAZOS_FLUJO, **(config_get("plazos_flujo") or {})}
+
+
+def flujo_aprobacion():
+    """Conteo por estado y EP que superan el plazo del estado en que están."""
+    plazos = plazos_flujo()
+    conteo = {e: 0 for e in ESTADOS_EP}
+    detenidos = []
+    for ep in EstadoPago.query.filter(EstadoPago.estado != "Pagado").all():
+        conteo[ep.estado] = conteo.get(ep.estado, 0) + 1
+        limite = plazos.get(ep.estado)
+        if limite and ep.dias_en_estado > limite:
+            detenidos.append((ep, ep.dias_en_estado, limite))
+    conteo["Pagado"] = EstadoPago.query.filter_by(estado="Pagado").count()
+    detenidos.sort(key=lambda x: -(x[1] - x[2]))
+    return conteo, detenidos
 
 
 def _datos_contrato(c):
