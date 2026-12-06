@@ -33,13 +33,15 @@
 <body>
 <div class="no-print sticky-top bg-white border-bottom py-2">
   <form class="hoja py-0 d-flex flex-wrap gap-2 align-items-center" method="get">
-    <a href="{{ url_for('reportes.contrato', cid=c.id) }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Volver</a>
+    {% if current_user.es_mandante %}<a href="{{ url_for('reportes.mandante_inicio') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-grid"></i> Mis contratos</a>
+    {% else %}<a href="{{ url_for('reportes.contrato', cid=c.id) }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Volver</a>{% endif %}
     <label class="text-small text-muted">Avance hasta</label>
     <select name="hasta" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
       {% for v, t in periodos %}<option value="{{ v }}" {% if v == hasta %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
-    <div class="form-check form-check-inline text-small ms-2"><input class="form-check-input" type="checkbox" id="verObs" checked onchange="document.getElementById('secObs').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="verObs">Incluir observaciones</label></div>
-    <div class="form-check form-check-inline text-small"><input class="form-check-input" type="checkbox" id="verTraz" checked onchange="document.getElementById('secTraz').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="verTraz">Incluir trazabilidad</label></div>
+    {% if vista.controles %}<div class="form-check form-check-inline text-small ms-2"><input class="form-check-input" type="checkbox" id="verObs" checked onchange="document.getElementById('secObs').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="verObs">Incluir observaciones</label></div>
+    <div class="form-check form-check-inline text-small"><input class="form-check-input" type="checkbox" id="verTraz" checked onchange="document.getElementById('secTraz').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="verTraz">Incluir trazabilidad</label></div>{% endif %}
     <button type="button" class="btn btn-sm btn-primary ms-auto" onclick="window.print()"><i class="bi bi-file-earmark-pdf"></i> Descargar PDF</button>
+    {% if current_user.es_mandante %}<form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-secondary">Salir</button></form>{% endif %}
   </form>
   <div class="hoja py-0 text-small text-muted mt-1">En la ventana de impresión elige <b>"Guardar como PDF"</b>. Puedes ocultar secciones antes de imprimir.</div>
 </div>
@@ -65,6 +67,7 @@
   {% set ant = eps[-2] if eps|length > 1 else None %}
   <ul class="resumen text-small">
     <li>Al cierre de <b>{{ ep.periodo }}</b> el contrato registra un avance financiero de <b>{{ ind.avance|pct }}</b>{% if ind.plazo is not none %}, con un <b>{{ ind.plazo|pct }}</b> del plazo transcurrido ({{ 'sobre' if ind.avance > ind.plazo else 'bajo' }} el avance lineal esperado en {{ (ind.avance - ind.plazo)|abs|num(1) }} puntos){% endif %}.</li>
+    {% if ind.programado is not none %}<li>Respecto del programa de pagos, el acumulado programado a la fecha es <b>{{ ind.programado|money }}</b> ({{ ind.prog_pct|pct }}); el real está <b>{{ 'sobre' if ind.desvio_prog >= 0 else 'bajo' }}</b> el programa en {{ ind.desvio_prog|abs|money }}.</li>{% endif %}
     <li>El estado de pago N° {{ ep.numero or '—' }} suma <b>{{ ep.monto_periodo|money }}</b> neto sin reajuste{% if ant %}, {{ 'un aumento' if ep.monto_periodo >= ant.monto_periodo else 'una disminución' }} de {{ ((ep.monto_periodo - ant.monto_periodo) / ant.monto_periodo * 100)|abs|num(1) if ant.monto_periodo else '—' }}% respecto de {{ ant.periodo }}{% endif %}.</li>
     {% if reaj and reaj[-1].mes %}<li>El reajuste del período es de <b>{{ reaj[-1].mes|money }}</b>{% if reaj[-1].pct is not none %} ({{ reaj[-1].pct|num(3) }}%){% endif %}; los reajustes acumulados suman <b>{{ reaj[-1].acumulado|money }}</b>.</li>{% endif %}
     {% if ind.meses_restantes is not none %}<li>Restan <b>{{ ind.meses_restantes }} meses</b> de contrato. Al ritmo promedio reciente, el acumulado proyectado al término es de <b>{{ ind.proyeccion|money }}</b> ({{ (ind.proyeccion / ind.vigente * 100)|pct if ind.vigente else '—' }} del monto vigente){% if ind.agota %}; el saldo alcanzaría hasta <b>{{ MESES[ind.agota[1]-1] }} {{ ind.agota[0] }}</b>{% endif %}.</li>{% endif %}
@@ -97,18 +100,26 @@
       <td class="num">{{ (e.monto_acumulado / ind.vigente * 100)|pct if ind.vigente else '—' }}</td><td class="num">{{ e.resumen.get('reajuste_ep')|money }}</td><td class="num">{{ e.resumen.get('total_facturar')|money }}</td><td>{{ e.estado }}</td></tr>{% endif %}{% endfor %}</tbody>
   </table>
 
-  <div id="secObs">
+  {% if dot %}
+  <h2>Dotación</h2>
+  <p class="text-small">Dotación del período: <b>{{ dot.actual|num(1) }} personas-mes</b>{% if dot.anterior is not none %} ({{ 'sin variación' if dot.actual == dot.anterior else (('+' if dot.actual > dot.anterior else '') ~ (dot.actual - dot.anterior)|num(1) ~ ' respecto del mes anterior') }}){% endif %}.</p>
+  <div class="row g-3"><div class="col-md-7"><div class="g2 bloque"><canvas id="gDot"></canvas></div></div>
+  <div class="col-md-5"><table class="table table-sm"><thead><tr><th>Componente</th><th class="num">Personas-mes</th><th class="num">Costo por persona</th></tr></thead>
+    <tbody>{% for x in dot.filas %}<tr><td>{{ x.nombre }}</td><td class="num">{{ x.actual|num(2) }}</td><td class="num">{{ x.costo_persona|money if x.costo_persona else '—' }}</td></tr>{% endfor %}</tbody></table></div></div>
+  {% endif %}
+  {% if vista.obs %}<div id="secObs">
   <h2>5. Observaciones y control del período</h2>
   {% if por_tipo %}<p class="text-small">La revisión del EP N° {{ ep.numero or '—' }} mantiene {{ por_tipo.values()|map('length')|sum }} observación(es) abierta(s){% if resueltas %} y {{ resueltas }} ya resuelta(s){% endif %}:</p>
   <ul class="text-small">{% for t, lista in por_tipo.items() %}<li><b>{{ t }}</b> ({{ lista|length }}): {{ lista[0].mensaje }}{% if lista|length > 1 %} <span class="text-muted">y {{ lista|length - 1 }} más.</span>{% endif %}</li>{% endfor %}</ul>
   {% else %}<p class="text-small">El EP N° {{ ep.numero or '—' }} no presenta observaciones abiertas{% if resueltas %} ({{ resueltas }} revisada(s) y resuelta(s)){% endif %}.</p>{% endif %}
   {% if c.boleta_vencimiento %}<p class="text-small">Boleta de garantía{% if c.boleta_numero %} N° {{ c.boleta_numero }}{% endif %}: vigente hasta el {{ c.boleta_vencimiento.strftime('%d-%m-%Y') }}.</p>{% endif %}
-  </div>
+  </div>{% endif %}
 
-  <div id="secTraz">
+  {% if vista.traz %}<div id="secTraz">
   <h2>6. Trazabilidad</h2>
   <table class="table table-sm"><tbody>{% for e in eventos %}<tr><td class="text-nowrap text-muted" style="width:120px">{{ e.fecha|fecha(False) if e.fecha else '' }}</td><td>{{ e.texto }}</td></tr>{% endfor %}</tbody></table>
   </div>
+  {% endif %}
 {% endif %}
 </div>
 {% if eps %}
@@ -120,6 +131,7 @@ Chart.defaults.animation = false;
 const cv = g.curva;
 if (cv) {
   const ds = [{ label: 'Acumulado real', data: cv.real, borderColor: SERIES[0], backgroundColor: SERIES[0], spanGaps: true }];
+  if (cv.programado) ds.push({ label: 'Programado', data: cv.programado, borderColor: SERIES[2], backgroundColor: SERIES[2], borderDash: [8, 3], pointRadius: 0 });
   if (cv.esperado) ds.push({ label: 'Esperado según plazo', data: cv.esperado, borderColor: '#98a2b3', backgroundColor: '#98a2b3', borderDash: [6, 4], pointRadius: 0 });
   ds.push({ label: 'Proyección', data: cv.proyeccion, borderColor: SERIES[0], backgroundColor: SERIES[0], borderDash: [2, 3], pointRadius: 0 });
   if (cv.vigente) ds.push({ label: 'Monto vigente', data: cv.labels.map(() => cv.vigente), borderColor: SERIES[7], backgroundColor: SERIES[7], borderDash: [6, 4], borderWidth: 1, pointRadius: 0 });
@@ -141,6 +153,10 @@ new Chart(document.getElementById('gCompMes'), { type: 'bar',
 new Chart(document.getElementById('gReaj'), { type: 'bar', data: { labels: g.labels, datasets: [{ label: 'Reajuste', data: g.reaj_mes, backgroundColor: SERIES[1] }] },
   options: { plugins: { title: { display: true, text: 'Reajuste neto por mes', align: 'start' }, legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw) } } },
     scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+{% if dot %}new Chart(document.getElementById('gDot'), { type: 'bar',
+  data: { labels: g.labels, datasets: {{ dot.filas[:7]|map(attribute='nombre')|list|tojson }}.map((n, i) => ({ label: n.length > 26 ? n.slice(0, 25) + '…' : n, data: {{ dot.filas[:7]|map(attribute='serie')|list|tojson }}[i], backgroundColor: SERIES[i], borderColor: '#fff', borderWidth: { top: 1 } })) },
+  options: { plugins: { title: { display: true, text: 'Personas-mes por componente', align: 'start' }, legend: { labels: { font: { size: 10 } } } },
+    scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true } } } });{% endif %}
 window.addEventListener('beforeprint', () => Object.values(Chart.instances).forEach(c => c.resize()));
 </script>
 {% endif %}

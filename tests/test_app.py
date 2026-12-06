@@ -288,3 +288,42 @@ def test_configuracion_correo(app, admin, monkeypatch):
     with app.app_context():
         from app.models import config_get
         assert config_get("plazos_flujo")["Recibido"] == 5
+
+
+def test_programa_y_mandante(app, admin):
+    from openpyxl import load_workbook
+    from app.models import Contrato
+    admin.post("/contratos/nuevo", {"codigo": "C-1", "nombre": "Edificio", "fecha_inicio": "2026-01-01",
+                                    "fecha_termino": "2026-06-30"}, follow_redirects=True)
+    subir(admin, excel_simple("Enero 2026", 1), "ene.xlsx", contrato_id="1")
+    r = admin.get("/contratos/1/programa/plantilla")
+    wb = load_workbook(io.BytesIO(r.data))
+    ws = wb.active
+    assert ws.max_row == 7  # encabezado + 6 meses
+    for fila in range(2, 8):
+        ws.cell(row=fila, column=2, value=1000000)
+    buf = io.BytesIO(); wb.save(buf)
+    r = admin.post("/contratos/1/programa", {"archivo": (io.BytesIO(buf.getvalue()), "prog.xlsx")},
+                   content_type="multipart/form-data", follow_redirects=True)
+    assert "Programa cargado: 6 meses" in r.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(Contrato, 1).programa["2026-03"] == 1000000
+    html = admin.get("/contratos/1").get_data(as_text=True)
+    assert "Programado" in html
+    assert "Respecto del programa" in admin.get("/contratos/1/reporte-mandante").get_data(as_text=True)
+    # Usuario mandante
+    r = admin.post("/admin/usuarios/nuevo", {"email": "mandante@x.cl", "nombre": "Mandante", "rol": "mandante",
+                                              "contratos": "1", "password": "Mandante123"}, follow_redirects=True)
+    with app.app_context():
+        u = Usuario.query.filter_by(email="mandante@x.cl").first()
+        assert u.rol == "mandante" and u.contratos_ids == [1]
+        u.debe_cambiar_password = False
+        db.session.commit()
+    m = Cliente(app)
+    r = m.login("mandante@x.cl", "Mandante123")
+    assert "Reporte de avance del contrato" in r.get_data(as_text=True)
+    for url in ("/panel", "/estados", "/contratos/1", "/estados/1", "/admin/usuarios", "/buscar?q=a", "/contratos/2/reporte-mandante"):
+        r = m.get(url)
+        assert r.status_code == 302 and "/mandante" in r.headers["Location"], url
+    html = m.get("/contratos/1/reporte-mandante").get_data(as_text=True)
+    assert "Observaciones y control" not in html and "verObs" not in html

@@ -13,7 +13,12 @@
     <select name="rol" class="form-select">
       <option value="usuario" {% if u.rol == 'usuario' %}selected{% endif %}>Usuario (sube EP y ve reportes)</option>
       <option value="admin" {% if u.rol == 'admin' %}selected{% endif %}>Administrador (gestión completa)</option>
+      <option value="mandante" {% if u.rol == 'mandante' %}selected{% endif %}>Mandante (solo lectura: ve el reporte de avance de sus contratos)</option>
     </select></div>
+  <div class="mb-3 {{ '' if u.rol == 'mandante' else 'd-none' }}" id="bloqueContratos"><label class="form-label">Contratos que puede ver</label>
+    {% for c in contratos %}<div class="form-check"><input class="form-check-input" type="checkbox" name="contratos" value="{{ c.id }}" id="ct{{ c.id }}" {% if c.id in u.contratos_ids %}checked{% endif %}>
+      <label class="form-check-label" for="ct{{ c.id }}">{{ c.codigo }} · {{ c.nombre }}</label></div>{% endfor %}</div>
+  <script>document.querySelector('select[name=rol]').addEventListener('change', e => document.getElementById('bloqueContratos').classList.toggle('d-none', e.target.value !== 'mandante'));</script>
   {% if nuevo %}
   <div class="mb-3"><label class="form-label">Contraseña inicial</label><input type="text" name="password" class="form-control" autocomplete="new-password">
     <div class="form-text">Déjala vacía para generar una temporal. El usuario deberá cambiarla al ingresar.</div></div>

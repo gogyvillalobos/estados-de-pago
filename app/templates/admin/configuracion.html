@@ -41,6 +41,12 @@
         <button class="btn btn-primary btn-sm mt-2">Guardar plazos</button>
       </form>
     </div></div>
+    <div class="card mt-3"><div class="card-header"><i class="bi bi-eye"></i> Qué ve el usuario mandante</div><div class="card-body">
+      <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="mandante">
+        <p class="text-small text-muted">El perfil mandante solo ve el reporte de avance de los contratos que le asignes en Usuarios.</p>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="obs" id="vobs" {% if vista.obs %}checked{% endif %}><label class="form-check-label" for="vobs">Mostrar observaciones del período (alertas abiertas)</label></div>
+        <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="traz" id="vtraz" {% if vista.traz %}checked{% endif %}><label class="form-check-label" for="vtraz">Mostrar trazabilidad</label></div>
+        <button class="btn btn-primary btn-sm">Guardar</button></form></div></div>
   </div>
 </div>
 {% endblock %}

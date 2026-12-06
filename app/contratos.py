@@ -112,3 +112,43 @@ def componentes(cid):
     db.session.commit()
     flash("Nombres de componentes guardados.", "success")
     return redirect(url_for("reportes.contrato", cid=c.id))
+
+
+@bp.route("/<int:cid>/programa/plantilla")
+@admin_required
+def programa_plantilla(cid):
+    import io
+    from flask import send_file
+    from .gestion import plantilla_programa
+    c = db.get_or_404(Contrato, cid)
+    return send_file(io.BytesIO(plantilla_programa(c, c.estados_ordenados())), as_attachment=True,
+                     download_name=f"Programa_{c.codigo}.xlsx")
+
+
+@bp.route("/<int:cid>/programa", methods=["POST"])
+@admin_required
+def programa(cid):
+    import json
+    from .gestion import leer_programa
+    from .utils import fmt_money
+    c = db.get_or_404(Contrato, cid)
+    if request.form.get("borrar"):
+        c.programa_json = None
+        registrar("programa_eliminado", c.codigo)
+        db.session.commit()
+        flash("Programa de pagos quitado.", "info")
+        return redirect(url_for("reportes.contrato", cid=c.id))
+    f = request.files.get("archivo")
+    try:
+        prog = leer_programa(f.read()) if f else {}
+    except Exception as e:
+        prog = {}
+        flash(f"No se pudo leer el archivo: {e}", "danger")
+    if not prog:
+        flash("No encontré la columna Mes y el monto programado. Usa la plantilla.", "danger")
+        return redirect(url_for("reportes.contrato", cid=c.id))
+    c.programa_json = json.dumps(prog)
+    registrar("programa_cargado", f"{c.codigo}: {len(prog)} meses")
+    db.session.commit()
+    flash(f"Programa cargado: {len(prog)} meses, total {fmt_money(sum(prog.values()))}.", "success")
+    return redirect(url_for("reportes.contrato", cid=c.id))

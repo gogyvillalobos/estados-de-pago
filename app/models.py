@@ -35,7 +35,8 @@ class Usuario(UserMixin, db.Model):
     nombre = db.Column(db.String(255), nullable=False)
     cargo = db.Column(db.String(255))
     telefono = db.Column(db.String(50))
-    rol = db.Column(db.String(20), nullable=False, default="usuario")  # admin | usuario
+    rol = db.Column(db.String(20), nullable=False, default="usuario")  # admin | usuario | mandante
+    contratos_json = db.Column(db.Text)  # perfil mandante: ids de contratos que puede ver
     activo = db.Column(db.Boolean, nullable=False, default=True)
     debe_cambiar_password = db.Column(db.Boolean, nullable=False, default=False)
     password_hash = db.Column(db.String(255), nullable=False)
@@ -51,6 +52,17 @@ class Usuario(UserMixin, db.Model):
     @property
     def es_admin(self):
         return self.rol == "admin"
+
+    @property
+    def es_mandante(self):
+        return self.rol == "mandante"
+
+    @property
+    def contratos_ids(self):
+        try:
+            return [int(i) for i in json.loads(self.contratos_json or "[]")]
+        except (ValueError, TypeError):
+            return []
 
     @property
     def is_active(self):
@@ -74,7 +86,15 @@ class Contrato(db.Model):
     boleta_monto = db.Column(db.Float)
     boleta_vencimiento = db.Column(db.Date)
     boleta_origen = db.Column(db.String(200))
-    componentes_json = db.Column(db.Text)  # nombres de componentes definidos por el administrador  # "manual" o el documento del que se leyó
+    componentes_json = db.Column(db.Text)  # nombres de componentes definidos por el administrador
+    programa_json = db.Column(db.Text)  # programa de pagos: {"AAAA-MM": monto del mes}
+
+    @property
+    def programa(self):
+        try:
+            return {k: float(v) for k, v in json.loads(self.programa_json or "{}").items()}
+        except (ValueError, TypeError):
+            return {}  # "manual" o el documento del que se leyó
     # Último mapeo de columnas confirmado (campo -> texto de encabezado), para reutilizarlo
     mapeo_json = db.Column(db.Text)
     creado = db.Column(db.DateTime, default=ahora)

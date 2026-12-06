@@ -33,7 +33,7 @@ def _guardar_usuario(u, nuevo):
     if not email or " " in email or not nombre:
         flash("Nombre y usuario (o correo, sin espacios) son obligatorios.", "danger")
         return False
-    if rol not in ("admin", "usuario"):
+    if rol not in ("admin", "usuario", "mandante"):
         rol = "usuario"
     otro = Usuario.query.filter_by(email=email).first()
     if otro and otro.id != u.id:
@@ -46,6 +46,12 @@ def _guardar_usuario(u, nuevo):
     u.email, u.nombre, u.rol, u.activo = email, nombre, rol, activo
     u.cargo = (request.form.get("cargo") or "").strip()
     u.telefono = (request.form.get("telefono") or "").strip()
+    import json
+    ids = [int(i) for i in request.form.getlist("contratos") if str(i).isdigit()]
+    if rol == "mandante" and not ids:
+        flash("Elige al menos un contrato que el mandante podrá ver.", "danger")
+        return False
+    u.contratos_json = json.dumps(ids) if rol == "mandante" else None
     return True
 
 
@@ -61,7 +67,7 @@ def usuario_nuevo():
                 pw = _password_temporal()
             elif (error := validar_password(pw)):
                 flash(error, "danger")
-                return render_template("admin/usuario_form.html", u=u, nuevo=True)
+                return render_template("admin/usuario_form.html", contratos=__import__("app.models", fromlist=["Contrato"]).Contrato.query.order_by("codigo").all(), u=u, nuevo=True)
             u.set_password(pw)
             u.debe_cambiar_password = True
             db.session.add(u)
@@ -72,7 +78,7 @@ def usuario_nuevo():
                 msg += f" Contraseña temporal: {pw} (se le pedirá cambiarla al ingresar)."
             flash(msg, "success")
             return redirect(url_for("admin.usuarios"))
-    return render_template("admin/usuario_form.html", u=u, nuevo=True)
+    return render_template("admin/usuario_form.html", contratos=__import__("app.models", fromlist=["Contrato"]).Contrato.query.order_by("codigo").all(), u=u, nuevo=True)
 
 
 @bp.route("/usuarios/<int:uid>", methods=["GET", "POST"])
@@ -85,7 +91,7 @@ def usuario_editar(uid):
             db.session.commit()
             flash("Usuario actualizado.", "success")
             return redirect(url_for("admin.usuarios"))
-    return render_template("admin/usuario_form.html", u=u, nuevo=False)
+    return render_template("admin/usuario_form.html", contratos=__import__("app.models", fromlist=["Contrato"]).Contrato.query.order_by("codigo").all(), u=u, nuevo=False)
 
 
 @bp.route("/usuarios/<int:uid>/password", methods=["POST"])
@@ -150,6 +156,10 @@ def configuracion():
             config_set("plazos_flujo", plazos)
             registrar("configuracion", "plazos del flujo")
             flash("Plazos actualizados.", "success")
+        elif accion == "mandante":
+            config_set("vista_mandante", {"obs": bool(request.form.get("obs")), "traz": bool(request.form.get("traz"))})
+            registrar("configuracion", "vista del mandante")
+            flash("Vista del mandante actualizada.", "success")
         elif accion in ("correo", "prueba", "mensual_ahora"):
             if accion == "correo":
                 clave = (request.form.get("api_key") or "").strip()
@@ -178,4 +188,4 @@ def configuracion():
     plazos = {**PLAZOS_FLUJO, **(config_get("plazos_flujo") or {})}
     clave = cfg.get("api_key") or ""
     return render_template("admin/configuracion.html", estados=[e for e in ESTADOS_EP if e != "Pagado"],
-                           plazos=plazos, cfg=cfg, clave_mask=("•" * 8 + clave[-4:]) if clave else "")
+                           plazos=plazos, cfg=cfg, vista={"obs": False, "traz": True, **(config_get("vista_mandante") or {})}, clave_mask=("•" * 8 + clave[-4:]) if clave else "")

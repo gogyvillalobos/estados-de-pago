@@ -136,6 +136,13 @@ def curva_s(c, eps, ind):
     real = {(e.anio, e.mes): e.monto_acumulado for e in eps}
     ids = {(e.anio, e.mes): e.id for e in eps}
     esperado = []
+    programa = c.programa
+    programado = None
+    if programa:
+        acum, programado = 0.0, []
+        for a, m in meses:
+            acum += programa.get(f"{a}-{m:02d}", 0)
+            programado.append(round(acum))
     if c.fecha_inicio and c.fecha_termino and vigente:
         total = (c.fecha_termino - c.fecha_inicio).days
         for a, m in meses:
@@ -152,7 +159,7 @@ def curva_s(c, eps, ind):
             k += 1
     serie_real = [round(real[x]) if x in real else None for x in meses]
     return {"labels": [f"{MESES[m - 1][:3]} {str(a)[2:]}" for a, m in meses], "real": serie_real,
-            "esperado": esperado or None, "proyeccion": proy, "vigente": round(vigente) if vigente else None,
+            "esperado": esperado or None, "programado": programado, "proyeccion": proy, "vigente": round(vigente) if vigente else None,
             "ids": [ids.get(x) for x in meses], "hoy": next((i for i, x in enumerate(meses) if x == ultimo), None)}
 
 
@@ -186,3 +193,145 @@ def trazabilidad(c, limite=60, hasta=None):
         ev = [x for x in ev if (x["ep"].anio, x["ep"].mes) <= hasta]
     ev.sort(key=lambda x: (x["fecha"] or x["ep"].creado), reverse=True)
     return ev[:limite]
+
+
+# ---------------- Programa de pagos (curva S planificada) ----------------
+def meses_contrato(c, eps=None):
+    eps = eps or []
+    if c.fecha_inicio:
+        ini = (c.fecha_inicio.year, c.fecha_inicio.month)
+    elif eps:
+        ini = (eps[0].anio, eps[0].mes)
+    else:
+        return []
+    fin = (c.fecha_termino.year, c.fecha_termino.month) if c.fecha_termino else (eps[-1].anio, eps[-1].mes) if eps else ini
+    meses, x = [], ini
+    while x <= fin and len(meses) < 240:
+        meses.append(x)
+        x = _sumar_mes(x[0], x[1], 1)
+    return meses
+
+
+def _mes_de(v):
+    from datetime import datetime as dt
+    if isinstance(v, (dt, date)):
+        return (v.year, v.month)
+    if v is None:
+        return None
+    from .documentos_texto import detectar_periodos
+    t = str(v).strip()
+    m = re.fullmatch(r"(20\d\d)[-/](\d{1,2})", t)
+    if m:
+        return (int(m.group(1)), int(m.group(2)))
+    p = detectar_periodos(t)
+    return sorted(p)[0] if len(p) == 1 else None
+
+
+def leer_programa(datos):
+    """Lee un Excel con columnas Mes + monto programado (del mes o acumulado). Devuelve {"AAAA-MM": monto_mes}."""
+    import io
+    from openpyxl import load_workbook
+    from .excel_parser import a_numero, normalizar
+    wb = load_workbook(io.BytesIO(datos), data_only=True, read_only=True)
+    for ws in wb.worksheets:
+        filas = list(ws.iter_rows(values_only=True, max_row=400))
+        for i, fila in enumerate(filas[:30]):
+            enc = [normalizar(v) for v in fila]
+            c_mes = next((j for j, t in enumerate(enc) if t in ("mes", "periodo", "fecha") or t.startswith("mes ")), None)
+            if c_mes is None:
+                continue
+            c_acum = next((j for j, t in enumerate(enc) if "acum" in t), None)
+            c_monto = next((j for j, t in enumerate(enc) if j != c_mes and j != c_acum and
+                            any(k in t for k in ("monto", "programado", "plan", "valor"))), None)
+            if c_monto is None and c_acum is None:
+                continue
+            prog, previo = {}, 0.0
+            for f in filas[i + 1:]:
+                if c_mes >= len(f):
+                    continue
+                mes = _mes_de(f[c_mes])
+                if not mes:
+                    continue
+                if c_monto is not None and c_monto < len(f) and a_numero(f[c_monto]) is not None:
+                    val = a_numero(f[c_monto])
+                elif c_acum is not None and c_acum < len(f) and a_numero(f[c_acum]) is not None:
+                    acum = a_numero(f[c_acum])
+                    val, previo = acum - previo, acum
+                else:
+                    continue
+                prog[f"{mes[0]}-{mes[1]:02d}"] = prog.get(f"{mes[0]}-{mes[1]:02d}", 0) + val
+            if prog:
+                return dict(sorted(prog.items()))
+    return {}
+
+
+def plantilla_programa(c, eps):
+    """Excel con un mes por fila (vigencia del contrato) para completar el programa de pagos."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Programa"
+    ws.append(["Mes", "Monto programado del mes", "Acumulado programado"])
+    for cel in ws[1]:
+        cel.font, cel.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3A5F")
+    prog = c.programa
+    for n, (a, m) in enumerate(meses_contrato(c, eps), start=2):
+        ws.append([date(a, m, 1), prog.get(f"{a}-{m:02d}"), f"=SUM($B$2:B{n})"])
+        ws.cell(row=n, column=1).number_format = "mmm-yyyy"
+        ws.cell(row=n, column=2).number_format = ws.cell(row=n, column=3).number_format = "#,##0"
+    ws.column_dimensions["A"].width, ws.column_dimensions["B"].width, ws.column_dimensions["C"].width = 14, 28, 24
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def programado_acumulado(c, anio, mes):
+    prog = c.programa
+    if not prog:
+        return None
+    return sum(v for k, v in prog.items() if k <= f"{anio}-{mes:02d}")
+
+
+# ---------------- Dotación ----------------
+_UNIDADES_PERSONA = {"mes", "meses", "mes persona", "persona mes", "pers mes", "hm", "h m", "mes hombre", "hombre mes"}
+_NO_PERSONAS = re.compile(r"camioneta|veh[ií]culo|arriendo|gasto|equipo|insumo|materiales|licencia|software", re.I)
+
+
+def _es_persona(p):
+    from .excel_parser import normalizar
+    return normalizar(p.unidad) in _UNIDADES_PERSONA and not _NO_PERSONAS.search(p.descripcion or "")
+
+
+def dotacion(c, eps):
+    """Personas-mes por componente (cantidad del período de partidas en unidad 'mes' de cargos) y costo por persona."""
+    if not eps:
+        return None
+    nombres = {x["clave"]: x["nombre"] for x in componentes(c, eps)}
+    por_comp, total, cargos = OrderedDict(), [0.0] * len(eps), {}
+    montos = {}
+    for i, e in enumerate(eps):
+        for p in e.partidas.filter_by(tipo_fila="partida").all():
+            if not _es_persona(p) or not p.cant_periodo:
+                continue
+            k = _clave(p)
+            por_comp.setdefault(k, [0.0] * len(eps))[i] += p.cant_periodo
+            montos.setdefault(k, [0.0] * len(eps))[i] += p.monto_periodo or 0
+            total[i] += p.cant_periodo
+            if i == len(eps) - 1:
+                cargo = _limpio(p.descripcion)
+                cargos[cargo] = cargos.get(cargo, 0) + p.cant_periodo
+    if not any(total):
+        return None
+    filas = []
+    for k, serie in por_comp.items():
+        actual, previo = serie[-1], (serie[-2] if len(serie) > 1 else None)
+        filas.append({"clave": k, "nombre": nombres.get(k, k), "serie": [round(x, 2) for x in serie], "actual": actual,
+                      "anterior": previo, "variacion": (actual - previo) if previo is not None else None,
+                      "costo_persona": montos[k][-1] / actual if actual else None, "monto": montos[k][-1]})
+    filas.sort(key=lambda x: -x["actual"])
+    return {"filas": filas, "total": [round(x, 2) for x in total], "actual": total[-1],
+            "anterior": total[-2] if len(total) > 1 else None,
+            "cargos": sorted(cargos.items(), key=lambda x: -x[1])[:15]}

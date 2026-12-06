@@ -2,7 +2,7 @@ import io
 from datetime import datetime
 
 from flask import Blueprint, render_template, request, send_file
-from flask_login import login_required
+from flask_login import login_required, current_user
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
@@ -188,9 +188,18 @@ def contrato(cid):
     grafico["comp"] = _grafico_componentes(comps, eps)
     grafico["curva"] = curva_s(c, eps, ind)
     grafico["plazo"] = ind["plazo"] if ind else None
+    prog = c.programa
+    grafico["prog_mes"] = [round(prog[f"{e.anio}-{e.mes:02d}"]) if f"{e.anio}-{e.mes:02d}" in prog else None for e in eps] if prog else None
+    from .gestion import dotacion
+    dot = dotacion(c, eps)
+    if dot:
+        top, resto = dot["filas"][:7], dot["filas"][7:]
+        grafico["dot"] = [{"label": x["nombre"], "data": x["serie"]} for x in top]
+        if resto:
+            grafico["dot"].append({"label": f"Otros ({len(resto)})", "data": [round(sum(x["serie"][i] for x in resto), 2) for i in range(len(eps))]})
     return render_template("reportes/contrato.html", c=c, filas=filas, base=base, grafico=grafico,
                            partidas=partidas, columnas=columnas, ind=ind, reaj=reaj, comps=comps,
-                           eventos=trazabilidad(c, 40))
+                           eventos=trazabilidad(c, 40), dot=dot)
 
 
 def _grafico_componentes(comps, eps):
@@ -442,6 +451,11 @@ def indicadores_contrato(c, eps=None):
         meses = max(0, (c.fecha_termino.year - ult.anio) * 12 + c.fecha_termino.month - ult.mes)
         ind["meses_restantes"] = meses
         ind["proyeccion"] = ult.monto_acumulado + promedio * meses
+    from .gestion import programado_acumulado
+    prog = programado_acumulado(c, ult.anio, ult.mes)
+    ind["programado"] = prog
+    ind["prog_pct"] = (prog / vigente * 100) if prog is not None and vigente else None
+    ind["desvio_prog"] = (ult.monto_acumulado - prog) if prog is not None else None
     if ind["saldo"] is not None and promedio > 0:
         meses_agota = ind["saldo"] / promedio
         k = ult.anio * 12 + ult.mes - 1 + int(meses_agota)
@@ -545,6 +559,16 @@ def _hora_chile():
 
 
 # ---------------- Reporte al mandante ----------------
+@bp.route("/mandante")
+@login_required
+def mandante_inicio():
+    from flask import redirect, url_for
+    ids = current_user.contratos_ids if current_user.es_mandante else [c.id for c in Contrato.query.all()]
+    contratos = Contrato.query.filter(Contrato.id.in_(ids or [0])).order_by(Contrato.codigo).all()
+    if len(contratos) == 1 and current_user.es_mandante:
+        return redirect(url_for("reportes.reporte_mandante", cid=contratos[0].id))
+    return render_template("reportes/mandante_inicio.html", contratos=contratos)
+
 @bp.route("/contratos/<int:cid>/reporte-mandante")
 @login_required
 def reporte_mandante(cid):
@@ -575,8 +599,22 @@ def reporte_mandante(cid):
     return render_template(
         "reportes/mandante.html", c=c, eps=eps, ep=ep, ind=ind, comps=comps, reaj=reaj, por_tipo=por_tipo,
         resueltas=resueltas, mov=mov, eventos=trazabilidad(c, 15, hasta=(ha, hm)), hasta=f"{ha}-{hm:02d}",
+        dot=_dotacion_hasta(c, eps), vista=_vista_mandante(),
         periodos=[(f"{e.anio}-{e.mes:02d}", e.periodo) for e in reversed(todos)], generado=_hora_chile(),
         grafico={"curva": curva, "plazo": ind["plazo"] if ind else None,
                  "comp": _grafico_componentes(comps, eps), "labels": [f"{MESES[e.mes - 1][:3]} {str(e.anio)[2:]}" for e in eps],
                  "periodo": [round(e.monto_periodo or 0) for e in eps],
                  "reaj_mes": [round(r["mes"] or 0) for r in reaj]})
+
+
+def _dotacion_hasta(c, eps):
+    from .gestion import dotacion
+    return dotacion(c, eps)
+
+
+def _vista_mandante():
+    """Qué secciones ve un usuario mandante (lo define el administrador en Configuración)."""
+    cfg = config_get("vista_mandante") or {}
+    if not current_user.es_mandante:
+        return {"obs": True, "traz": True, "controles": True}
+    return {"obs": bool(cfg.get("obs", False)), "traz": bool(cfg.get("traz", True)), "controles": False}

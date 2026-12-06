@@ -92,9 +92,21 @@ def create_app(config=None):
             return redirect(url_for("auth.cambiar_password"))
 
     @app.before_request
+    def restringir_mandante():
+        if not (current_user.is_authenticated and getattr(current_user, "es_mandante", False)):
+            return None
+        permitidos = {"reportes.mandante_inicio", "reportes.reporte_mandante", "auth.perfil", "auth.cambiar_password",
+                      "auth.logout", "static", "index"}
+        if request.endpoint not in permitidos:
+            return redirect(url_for("reportes.mandante_inicio"))
+        if request.endpoint == "reportes.reporte_mandante" and request.view_args.get("cid") not in current_user.contratos_ids:
+            return redirect(url_for("reportes.mandante_inicio"))
+        return None
+
+    @app.before_request
     def correo_mensual():
         if (current_user.is_authenticated and request.method == "GET"
-                and request.endpoint in ("reportes.dashboard", "estados.lista")):
+                and request.endpoint in ("reportes.dashboard", "estados.lista") and not current_user.es_mandante):
             try:
                 from .correo import resumen_mensual
                 resumen_mensual()
@@ -131,6 +143,8 @@ _COLUMNAS_NUEVAS = [
     ("contratos", "boleta_origen", "VARCHAR(200)"),
     ("documentos", "texto", "TEXT"),
     ("contratos", "componentes_json", "TEXT"),
+    ("contratos", "programa_json", "TEXT"),
+    ("usuarios", "contratos_json", "TEXT"),
 ]
 
 
