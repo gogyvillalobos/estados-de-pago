@@ -12,7 +12,7 @@
     <tr class="{{ '' if u.activo else 'text-muted' }}">
       <td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.cargo or '' }}</td>
       <td>{% if u.es_admin %}<span class="badge text-bg-primary">Administrador</span>{% else %}<span class="badge text-bg-secondary">Usuario</span>{% endif %}</td>
-      <td>{% if u.activo %}Activo{% else %}Inactivo{% endif %}{% if u.debe_cambiar_password %} <span class="badge text-bg-light">clave temporal</span>{% endif %}</td>
+      <td>{% if u.activo %}Activo{% else %}Inactivo{% endif %}{% if u.debe_cambiar_password %} <span class="badge text-bg-secondary bg-opacity-25 text-body">clave temporal</span>{% endif %}</td>
       <td>{{ u.ultimo_acceso|fecha }}</td>
       <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin.usuario_editar', uid=u.id) }}">Editar</a></td>
     </tr>

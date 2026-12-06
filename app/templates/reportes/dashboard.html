@@ -22,7 +22,7 @@
 
 <div class="card mb-3">
   <div class="card-header d-flex flex-wrap justify-content-between gap-2"><span>Control mensual {{ anio }}</span>
-    <span class="text-small text-muted fw-normal"><span class="leyenda-dot" style="background:#e7f6ee"></span>sin alertas <span class="leyenda-dot ms-2" style="background:#fff6e0"></span>advertencias <span class="leyenda-dot ms-2" style="background:#fdecea"></span>críticas <span class="leyenda-dot ms-2 celda-falta"></span>falta EP</span></div>
+    <span class="text-small text-muted fw-normal"><span class="leyenda-dot" style="background:var(--celda-ok)"></span>sin alertas <span class="leyenda-dot ms-2" style="background:var(--celda-alerta)"></span>advertencias <span class="leyenda-dot ms-2" style="background:var(--celda-critica)"></span>críticas <span class="leyenda-dot ms-2 celda-falta"></span>falta EP</span></div>
   <div class="table-responsive"><table class="table table-sm matriz text-small mb-0">
   <thead><tr><th class="text-start">Contrato</th>{% for m in meses_cortos %}<th>{{ m }}</th>{% endfor %}</tr></thead>
   <tbody>
@@ -87,7 +87,7 @@
 {% endblock %}
 {% block scripts %}
 <script src="/vendor/chartjs/chart.umd.min.js"></script>
-<script src="/vendor/app/graficos.js?v=2"></script>
+<script src="/vendor/app/graficos.js?v=4"></script>
 <script>
 document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el));
 const series = {{ series|tojson }};
@@ -95,7 +95,7 @@ const meses = {{ meses_cortos|tojson }};
 const color = s => SERIES[s.slot % SERIES.length];
 new Chart(document.getElementById('gMontos'), {
   type: 'bar',
-  data: { labels: meses, datasets: series.map(s => ({ label: s.label, data: s.data, backgroundColor: color(s), borderColor: '#fff', borderWidth: { top: 2 }, ids: s.ids })) },
+  data: { labels: meses, datasets: series.map(s => ({ label: s.label, data: s.data, backgroundColor: color(s), borderColor: SUPERFICIE, borderWidth: { top: 2 }, ids: s.ids })) },
   options: { ...clicable((el, ch) => { const id = ch.data.datasets[el.datasetIndex].ids[el.index]; if (id) location.href = '/estados/' + id; }),
     interaction: { mode: 'index', intersect: false },
     plugins: { legend: { display: series.length > 1 }, tooltip: { callbacks: { label: c => c.raw == null ? null : `${c.dataset.label}: ${fmtPesos(c.raw)}`,
@@ -112,7 +112,7 @@ new Chart(document.getElementById('gAvance'), {
 if (document.getElementById('gReajMes')) {
   const abrirEP = (el, ch) => { const id = ch.data.datasets[el.datasetIndex].ids[el.index]; if (id) location.href = '/estados/' + id; };
   new Chart(document.getElementById('gReajMes'), { type: 'bar',
-    data: { labels: meses, datasets: series.map(s => ({ label: s.label, data: s.reaj_mes, backgroundColor: color(s), borderColor: '#fff', borderWidth: { top: 2 }, ids: s.ids })) },
+    data: { labels: meses, datasets: series.map(s => ({ label: s.label, data: s.reaj_mes, backgroundColor: color(s), borderColor: SUPERFICIE, borderWidth: { top: 2 }, ids: s.ids })) },
     options: { ...clicable(abrirEP), interaction: { mode: 'index', intersect: false },
       plugins: { legend: { display: series.length > 1 }, tooltip: { callbacks: { label: c => c.raw == null ? null : `${c.dataset.label}: ${fmtPesos(c.raw)}`,
         footer: items => items.length > 1 ? 'Total: ' + fmtPesos(items.reduce((a, i) => a + (i.raw || 0), 0)) : '' } } },

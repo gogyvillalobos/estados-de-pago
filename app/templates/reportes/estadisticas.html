@@ -9,7 +9,7 @@
 {% set desfase = (i.avance - i.plazo) if i.avance is not none and i.plazo is not none else none %}
 <tr><td><a href="?contrato={{ i.contrato.id }}">{{ i.contrato.codigo }}</a></td><td><a href="{{ url_for('estados.detalle', eid=i.ultimo.id) }}">{{ i.ultimo.periodo }}</a></td>
 <td class="num ocultar-movil">{{ i.vigente|money }}</td><td class="num">{{ i.acumulado|money }}</td><td class="num">{{ i.avance|pct }}</td>
-<td class="num">{{ i.plazo|pct }}{% if desfase is not none %} <span class="badge {{ 'text-bg-warning' if desfase > 10 else ('text-bg-info' if desfase < -10 else 'text-bg-light') }}">{{ '+' if desfase > 0 }}{{ desfase|num(1) }} pp</span>{% endif %}</td>
+<td class="num">{{ i.plazo|pct }}{% if desfase is not none %} <span class="badge {{ 'text-bg-warning' if desfase > 10 else ('text-bg-info' if desfase < -10 else 'text-bg-secondary bg-opacity-25 text-body') }}">{{ '+' if desfase > 0 }}{{ desfase|num(1) }} pp</span>{% endif %}</td>
 <td class="num">{{ i.promedio|money }}</td>
 <td class="num {{ 'text-danger fw-bold' if i.proyeccion and i.vigente and i.proyeccion > i.vigente }}">{{ i.proyeccion|money if i.proyeccion is not none else '—' }}</td>
 <td class="num">{{ i.saldo|money }}</td>
@@ -34,7 +34,7 @@
 {% block scripts %}
 {% if graf %}
 <script src="/vendor/chartjs/chart.umd.min.js"></script>
-<script src="/vendor/app/graficos.js?v=2"></script>
+<script src="/vendor/app/graficos.js?v=4"></script>
 <script>
 const g = {{ graf|tojson }};
 const tipos = {{ tipos|tojson }};

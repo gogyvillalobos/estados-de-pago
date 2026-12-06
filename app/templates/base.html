@@ -7,7 +7,8 @@
 <title>{% block title %}Estados de Pago{% endblock %}</title>
 <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
 <link href="/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
-<link href="/vendor/app/app.css?v=2" rel="stylesheet">
+<link href="/vendor/app/app.css?v=4" rel="stylesheet">
+<script>(function(){try{var t=localStorage.getItem('tema')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-bs-theme',t);}catch(e){}})();</script>
 {% block head %}{% endblock %}
 </head>
 <body>
@@ -44,6 +45,7 @@
         <i class="bi bi-search"></i><input name="q" class="form-control form-control-sm" placeholder="Buscar partida, ítem o documento…" value="{{ request.args.get('q', '') if ep_.startswith('reportes.buscar') else '' }}">
       </form>
       <a class="btn btn-primary btn-sm d-none d-sm-inline-flex align-items-center gap-1" href="{{ url_for('estados.subir_zip') }}"><i class="bi bi-cloud-arrow-up"></i> Subir</a>
+      <button type="button" class="btn btn-sm btn-tema" id="btnTema" title="Cambiar modo claro / oscuro" aria-label="Cambiar modo claro / oscuro"><i class="bi bi-moon-stars"></i></button>
       <div class="dropdown">
         <a href="#" class="d-flex align-items-center gap-2 text-reset text-decoration-none" data-bs-toggle="dropdown">
           <span class="avatar">{{ (current_user.nombre or '?')[:1]|upper }}</span>
@@ -74,5 +76,18 @@
 {% if current_user.is_authenticated %}</div>{% endif %}
 <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
 {% block scripts %}{% endblock %}
+<script>
+(function () {
+  const b = document.getElementById('btnTema'); if (!b) return;
+  const pintar = () => { b.innerHTML = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? '<i class="bi bi-sun"></i>' : '<i class="bi bi-moon-stars"></i>'; };
+  pintar();
+  b.onclick = () => {
+    const t = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('tema', t); } catch (e) {}
+    document.documentElement.setAttribute('data-bs-theme', t); pintar();
+    if (window.Chart && Object.keys(Chart.instances).length) location.reload();  // los gráficos toman los colores del tema
+  };
+})();
+</script>
 </body>
 </html>

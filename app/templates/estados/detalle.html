@@ -26,7 +26,7 @@
 
 <div class="row g-3 mb-3">
   <div class="col-lg-7">
-    <div class="card h-100"><div class="card-header bg-white d-flex justify-content-between"><b>Alertas</b>
+    <div class="card h-100"><div class="card-header bg-body d-flex justify-content-between"><b>Alertas</b>
       <span class="text-small text-muted">{{ alertas|selectattr('resuelta','equalto',false)|list|length }} abiertas de {{ alertas|length }}</span></div>
       <ul class="list-group list-group-flush" style="max-height:420px;overflow:auto">
         {% for a in alertas %}{% include "estados/_alerta.html" %}
@@ -38,7 +38,7 @@
       <span class="text-small fw-normal {{ 'text-danger fw-semibold' if plazo_estado and ep.dias_en_estado > plazo_estado else 'text-muted' }}">{{ ep.dias_en_estado }} día(s) en "{{ ep.estado }}"{% if plazo_estado %} · plazo {{ plazo_estado }}{% endif %}</span></div>
       <div class="card-body">
         <div class="d-flex flex-wrap gap-1 mb-3">{% for e in ESTADOS_EP %}{% set idx_actual = ESTADOS_EP.index(ep.estado) if ep.estado in ESTADOS_EP else 0 %}
-          <span class="badge rounded-pill {{ 'text-bg-primary' if e == ep.estado else ('text-bg-success' if loop.index0 < idx_actual and e != 'Observado' else 'text-bg-light text-muted') }}">{{ loop.index }}. {{ e }}</span>{% endfor %}</div>
+          <span class="badge rounded-pill {{ 'text-bg-primary' if e == ep.estado else ('text-bg-success' if loop.index0 < idx_actual and e != 'Observado' else 'text-bg-secondary bg-opacity-25 text-body text-muted') }}">{{ loop.index }}. {{ e }}</span>{% endfor %}</div>
         {% if transiciones %}
         <form method="post" action="{{ url_for('estados.flujo', eid=ep.id) }}">{{ csrf() }}
           <input name="comentario" class="form-control form-control-sm mb-2" placeholder="Comentario (obligatorio si observas)">
@@ -62,14 +62,14 @@
         {% endif %}
       </div></div>
     {% if ep.resumen %}
-    <div class="card mb-3"><div class="card-header bg-white"><b>Carátula</b></div>
+    <div class="card mb-3"><div class="card-header bg-body"><b>Carátula</b></div>
       <table class="table table-sm mb-0 tabla-compacta">
       {% for k, v in ep.resumen.items() %}<tr><td>{{ etiquetas.get(k, k) }}</td><td class="num">{{ v|money(2 if k in ('iva','total_facturar') else 0) }}</td></tr>{% endfor %}
       </table></div>
     {% endif %}
-    <div class="card mb-3"><div class="card-header bg-white d-flex justify-content-between"><b>Documentos</b><span class="text-small text-muted">{{ docs|length }} archivo(s)</span></div>
+    <div class="card mb-3"><div class="card-header bg-body d-flex justify-content-between"><b>Documentos</b><span class="text-small text-muted">{{ docs|length }} archivo(s)</span></div>
       {% if docs %}
-      <div class="card-body pb-1">{% for nombre, ok, req in checklist %}<span class="badge {{ 'text-bg-success' if ok else ('text-bg-warning' if req else 'text-bg-light') }} me-1 mb-1"><i class="bi {{ 'bi-check' if ok else 'bi-x' }}"></i> {{ nombre }}</span>{% endfor %}</div>
+      <div class="card-body pb-1">{% for nombre, ok, req in checklist %}<span class="badge {{ 'text-bg-success' if ok else ('text-bg-warning' if req else 'text-bg-secondary bg-opacity-25 text-body') }} me-1 mb-1"><i class="bi {{ 'bi-check' if ok else 'bi-x' }}"></i> {{ nombre }}</span>{% endfor %}</div>
       <ul class="list-group list-group-flush text-small" style="max-height:260px;overflow:auto">
       {% for d in docs %}<li class="list-group-item d-flex justify-content-between align-items-center gap-2">
         <span><span class="text-muted">{{ nombres_cat.get(d.categoria, d.categoria) }}:</span> <a href="{{ url_for('estados.documento', did=d.id) }}" target="_blank">{{ d.nombre }}</a></span>
@@ -79,7 +79,7 @@
       {% else %}<div class="card-body text-small text-muted">Sin documentos. Sube el .zip del mes para adjuntar carátula, F30, F30-1, boleta, etc.</div>{% endif %}
     </div>
     {% if current_user.es_admin %}
-    <div class="card"><div class="card-header bg-white"><b>Gestión</b></div><div class="card-body">
+    <div class="card"><div class="card-header bg-body"><b>Gestión</b></div><div class="card-body">
       <form method="post" action="{{ url_for('estados.editar', eid=ep.id) }}">{{ csrf() }}
         <div class="row g-2">
           <div class="col-4"><label class="form-label text-small mb-0">N° EP</label><input type="number" name="numero" class="form-control form-control-sm" value="{{ ep.numero or '' }}"></div>
@@ -103,7 +103,7 @@
 </div>
 
 {% if ff.filas %}
-<div class="card mb-3"><div class="card-header bg-white d-flex flex-wrap gap-2 justify-content-between align-items-center"><b>Avance físico vs financiero</b>
+<div class="card mb-3"><div class="card-header bg-body d-flex flex-wrap gap-2 justify-content-between align-items-center"><b>Avance físico vs financiero</b>
   <span class="text-small text-muted">Cant. acumulada × P.U. = {{ ff.valorizado|money }} · Monto acumulado = {{ ff.financiero|money }}
   {% if ff.con_brecha %}· <span class="text-warning-emphasis fw-semibold">{{ ff.con_brecha }} partida(s) con brecha ≥ {{ ff.umbral|int }} pp</span>{% else %}· <span class="text-success">sin brechas relevantes</span>{% endif %}</span></div>
 <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0 text-small">
@@ -118,12 +118,12 @@
   <td class="num {{ 'text-danger fw-semibold' if f.brecha >= ff.umbral else ('text-primary' if f.brecha <= -ff.umbral) }}">{{ '%+.1f'|format(f.brecha) }}</td>
   <td class="num">{{ f.valorizado|money }}</td><td class="num">{{ p.monto_acumulado|money }}</td>
 </tr>{% endfor %}</tbody></table></div>
-{% if ff.filas|length > 10 %}<div class="card-footer bg-white text-center"><button type="button" class="btn btn-sm btn-link" onclick="document.querySelectorAll('.ff-extra').forEach(e=>e.classList.remove('d-none'));this.remove()">Ver las {{ ff.filas|length }} partidas</button></div>{% endif %}
-<div class="card-footer bg-white text-small text-muted">Brecha positiva = se ha cobrado proporcionalmente más de lo ejecutado físicamente.{% if ff.sin_cantidades %} {{ ff.sin_cantidades }} partida(s) sin cantidades no se comparan.{% endif %}</div>
+{% if ff.filas|length > 10 %}<div class="card-footer bg-body text-center"><button type="button" class="btn btn-sm btn-link" onclick="document.querySelectorAll('.ff-extra').forEach(e=>e.classList.remove('d-none'));this.remove()">Ver las {{ ff.filas|length }} partidas</button></div>{% endif %}
+<div class="card-footer bg-body text-small text-muted">Brecha positiva = se ha cobrado proporcionalmente más de lo ejecutado físicamente.{% if ff.sin_cantidades %} {{ ff.sin_cantidades }} partida(s) sin cantidades no se comparan.{% endif %}</div>
 </div>
 {% endif %}
 
-<div class="card"><div class="card-header bg-white d-flex justify-content-between"><b>Partidas</b>
+<div class="card"><div class="card-header bg-body d-flex justify-content-between"><b>Partidas</b>
   {% if anterior %}<span class="text-small text-muted">Columna "Acum. {{ anterior.periodo }}" = acumulado informado en el EP anterior</span>{% endif %}</div>
 <div class="table-responsive table-scroll">
 <table class="table table-sm tabla-compacta mb-0 text-small">
