@@ -73,7 +73,8 @@ class Contrato(db.Model):
     boleta_numero = db.Column(db.String(100))
     boleta_monto = db.Column(db.Float)
     boleta_vencimiento = db.Column(db.Date)
-    boleta_origen = db.Column(db.String(200))  # "manual" o el documento del que se leyó
+    boleta_origen = db.Column(db.String(200))
+    componentes_json = db.Column(db.Text)  # nombres de componentes definidos por el administrador  # "manual" o el documento del que se leyó
     # Último mapeo de columnas confirmado (campo -> texto de encabezado), para reutilizarlo
     mapeo_json = db.Column(db.Text)
     creado = db.Column(db.DateTime, default=ahora)

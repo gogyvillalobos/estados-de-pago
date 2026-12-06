@@ -219,7 +219,10 @@ def test_flujo_aprobacion(app, admin):
         assert ep.estado == "Observado"
         assert ep.historial.count() >= 2
     admin.post(f"/estados/{eid}/responsable", {"responsable_id": "1"}, follow_redirects=True)
-    for url in ("/panel", "/informe", "/informe?anio=2026&mes=1&contrato=1", "/estados?detenidos=1", f"/estados/{eid}"):
+    assert admin.get("/control", follow_redirects=True).status_code == 200
+    r = admin.post("/contratos/1/componentes", {"n_g1": "Movimiento de tierras"}, follow_redirects=True)
+    assert "Movimiento de tierras" in r.get_data(as_text=True)
+    for url in ("/panel", "/contratos/1/reporte-mandante", "/contratos/1/reporte-mandante?hasta=2026-01", "/informe", "/informe?anio=2026&mes=1&contrato=1", "/estados?detenidos=1", f"/estados/{eid}"):
         assert admin.get(url).status_code == 200, url
 
 

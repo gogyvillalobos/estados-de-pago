@@ -105,3 +105,19 @@ def db_get(modelo, i):
 def db_contrato(app, eid):
     with app.app_context():
         return db_get(EstadoPago, eid).contrato_id
+
+
+def test_control_gestion(app, admin):
+    data = {"contrato_id": "auto", "archivos": [(io.BytesIO(open(f, "rb").read()), os.path.basename(f)) for f in ARCHIVOS]}
+    admin.post("/estados/subir", data, content_type="multipart/form-data", follow_redirects=True)
+    with app.app_context():
+        from app.models import Contrato
+        from app.gestion import componentes
+        c = Contrato.query.first()
+        comps = componentes(c, c.estados_ordenados())
+        cid = c.id
+        assert abs(sum(x["acumulado"] for x in comps) - c.estados_ordenados()[-1].monto_acumulado) < 1
+    html = admin.get(f"/contratos/{cid}").get_data(as_text=True)
+    assert "Control por componente" in html and "Curva S" in html and "Trazabilidad" in html
+    html = admin.get(f"/contratos/{cid}/reporte-mandante").get_data(as_text=True)
+    assert "Resumen ejecutivo" in html and "Avance por componente" in html

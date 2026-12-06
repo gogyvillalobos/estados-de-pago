@@ -21,6 +21,7 @@
   <nav class="nav flex-column">
     <div class="seccion">Análisis</div>
     {{ item('reportes.dashboard', 'bi-grid-1x2', 'Panel', ep_ == 'reportes.dashboard') }}
+    {{ item('reportes.control', 'bi-bullseye', 'Control del contrato', ep_ in ('reportes.contrato', 'reportes.control')) }}
     {{ item('reportes.estadisticas', 'bi-graph-up-arrow', 'Estadísticas', ep_ == 'reportes.estadisticas') }}
     {{ item('estados.alertas', 'bi-exclamation-triangle', 'Alertas', ep_ == 'estados.alertas') }}
     {{ item('reportes.buscar', 'bi-search', 'Buscador', ep_.startswith('reportes.buscar')) }}

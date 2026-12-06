@@ -183,8 +183,39 @@ def contrato(cid):
         grafico["reaj_pct"] = [r["pct"] for r in reaj]
     else:
         reaj = []
+    from .gestion import componentes, evaluar_componentes, curva_s, trazabilidad
+    comps = evaluar_componentes(componentes(c, eps), ind)
+    grafico["comp"] = _grafico_componentes(comps, eps)
+    grafico["curva"] = curva_s(c, eps, ind)
+    grafico["plazo"] = ind["plazo"] if ind else None
     return render_template("reportes/contrato.html", c=c, filas=filas, base=base, grafico=grafico,
-                           partidas=partidas, columnas=columnas, ind=ind, reaj=reaj)
+                           partidas=partidas, columnas=columnas, ind=ind, reaj=reaj, comps=comps,
+                           eventos=trazabilidad(c, 40))
+
+
+def _grafico_componentes(comps, eps):
+    """Datos para los gráficos de componentes: % avance y monto mensual (7 mayores + Otros)."""
+    con_contrato = [x for x in comps if x["contratado"]]
+    ordenados = sorted(comps, key=lambda x: -x["acumulado"])
+    top, resto = ordenados[:7], ordenados[7:]
+    mensual = [{"label": x["nombre"], "data": x["serie"]} for x in top]
+    if resto:
+        mensual.append({"label": f"Otros ({len(resto)})", "data": [sum(x["serie"][i] for x in resto) for i in range(len(eps))]})
+    return {"avance": [{"label": x["nombre"], "avance": round(x["avance"], 1), "acumulado": round(x["acumulado"]),
+                        "contratado": round(x["contratado"]), "clave": x["clave"]} for x in con_contrato],
+            "mensual": mensual}
+
+
+@bp.route("/control")
+@login_required
+def control():
+    """Entrada directa al control de gestión del contrato principal."""
+    from flask import redirect, url_for
+    c = (Contrato.query.filter_by(activo=True).order_by(Contrato.creado).first()
+         or Contrato.query.order_by(Contrato.creado).first())
+    if not c:
+        return redirect(url_for("reportes.dashboard"))
+    return redirect(url_for("reportes.contrato", cid=c.id))
 
 
 # ---------------- Exportaciones a Excel ----------------
@@ -511,3 +542,41 @@ def _hora_chile():
         return datetime.now(ZoneInfo("America/Santiago"))
     except Exception:
         return datetime.now()
+
+
+# ---------------- Reporte al mandante ----------------
+@bp.route("/contratos/<int:cid>/reporte-mandante")
+@login_required
+def reporte_mandante(cid):
+    from .gestion import componentes, evaluar_componentes, curva_s, trazabilidad
+    from .analisis import serie_reajustes, NOMBRES_ALERTA
+    c = db.get_or_404(Contrato, cid)
+    todos = c.estados_ordenados()
+    if not todos:
+        return render_template("reportes/mandante.html", c=c, eps=[], periodos=[])
+    hasta = request.args.get("hasta") or f"{todos[-1].anio}-{todos[-1].mes:02d}"
+    try:
+        ha, hm = (int(x) for x in hasta.split("-"))
+    except ValueError:
+        ha, hm = todos[-1].anio, todos[-1].mes
+    eps = [e for e in todos if (e.anio, e.mes) <= (ha, hm)] or todos[:1]
+    ep = eps[-1]
+    ind = indicadores_contrato(c, eps)
+    comps = evaluar_componentes(componentes(c, eps), ind)
+    reaj = serie_reajustes(eps)
+    curva = curva_s(c, eps, ind)
+    abiertas = ep.alertas.filter(Alerta.resuelta.is_(False), Alerta.severidad != "info").all()
+    resueltas = ep.alertas.filter_by(resuelta=True).count()
+    por_tipo = {}
+    for a in abiertas:
+        por_tipo.setdefault(NOMBRES_ALERTA.get(a.tipo, a.tipo), []).append(a)
+    # Componentes con mayor movimiento en el período
+    mov = sorted([x for x in comps if x["periodo"]], key=lambda x: -x["periodo"])
+    return render_template(
+        "reportes/mandante.html", c=c, eps=eps, ep=ep, ind=ind, comps=comps, reaj=reaj, por_tipo=por_tipo,
+        resueltas=resueltas, mov=mov, eventos=trazabilidad(c, 15, hasta=(ha, hm)), hasta=f"{ha}-{hm:02d}",
+        periodos=[(f"{e.anio}-{e.mes:02d}", e.periodo) for e in reversed(todos)], generado=_hora_chile(),
+        grafico={"curva": curva, "plazo": ind["plazo"] if ind else None,
+                 "comp": _grafico_componentes(comps, eps), "labels": [f"{MESES[e.mes - 1][:3]} {str(e.anio)[2:]}" for e in eps],
+                 "periodo": [round(e.monto_periodo or 0) for e in eps],
+                 "reaj_mes": [round(r["mes"] or 0) for r in reaj]})

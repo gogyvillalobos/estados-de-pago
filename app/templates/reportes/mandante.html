@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reporte de avance · {{ c.codigo }}{% if ep %} · {{ ep.periodo }}{% endif %}</title>
+<link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+<link href="/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
+<link href="/vendor/app/app.css?v=5" rel="stylesheet">
+<style>
+  body { background: #eef1f5; }
+  .hoja { width: 210mm; max-width: 100%; margin: 0 auto; background: #fff; padding: 12mm; }
+  .portada { border-bottom: 4px solid #13294b; padding-bottom: 1rem; }
+  .inf-kpi { border: 1px solid #e6e9ef; border-radius: .6rem; padding: .6rem .8rem; height: 100%; }
+  .inf-kpi .v { font-weight: 700; font-size: 1.2rem; } .inf-kpi .s { font-size: .72rem; color: #667085; }
+  .inf-kpi .e { font-size: .68rem; text-transform: uppercase; color: #667085; letter-spacing: .03em; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.05rem; margin-top: 1.6rem; border-bottom: 1px solid #e6e9ef; padding-bottom: .35rem; color: #13294b; }
+  table { font-size: .78rem; } .num { text-align: right; white-space: nowrap; }
+  .resumen li { margin-bottom: .35rem; }
+  .g1 { height: 260px; } .g2 { height: 210px; }
+  @page { size: A4; margin: 12mm; }
+  @media print {
+    html, body { background: #fff !important; } .no-print { display: none !important; }
+    .hoja { padding: 0; width: auto; }
+    h2 { break-after: avoid; } table { font-size: .7rem; }
+    canvas { max-width: 100% !important; }
+    .salto { break-before: page; }
+    tr, .inf-kpi, .g1, .g2, .bloque { break-inside: avoid; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+<div class="no-print sticky-top bg-white border-bottom py-2">
+  <form class="hoja py-0 d-flex flex-wrap gap-2 align-items-center" method="get">
+    <a href="{{ url_for('reportes.contrato', cid=c.id) }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Volver</a>
+    <label class="text-small text-muted">Avance hasta</label>
+    <select name="hasta" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
+      {% for v, t in periodos %}<option value="{{ v }}" {% if v == hasta %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+    <div class="form-check form-check-inline text-small ms-2"><input class="form-check-input" type="checkbox" id="verObs" checked onchange="document.getElementById('secObs').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="verObs">Incluir observaciones</label></div>
+    <div class="form-check form-check-inline text-small"><input class="form-check-input" type="checkbox" id="verTraz" checked onchange="document.getElementById('secTraz').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="verTraz">Incluir trazabilidad</label></div>
+    <button type="button" class="btn btn-sm btn-primary ms-auto" onclick="window.print()"><i class="bi bi-file-earmark-pdf"></i> Descargar PDF</button>
+  </form>
+  <div class="hoja py-0 text-small text-muted mt-1">En la ventana de impresión elige <b>"Guardar como PDF"</b>. Puedes ocultar secciones antes de imprimir.</div>
+</div>
+
+<div class="hoja">
+{% if not eps %}<p>Este contrato aún no tiene estados de pago.</p>{% else %}
+  <div class="portada d-flex justify-content-between align-items-end gap-3">
+    <div><div class="text-muted text-small text-uppercase">Reporte de avance del contrato</div>
+      <h1 class="mb-1">{{ c.nombre }}</h1>
+      <div class="text-small">Contrato N° {{ c.codigo }}{% if c.mandante %} · Mandante: {{ c.mandante }}{% endif %}{% if c.contratista %} · Contratista: {{ c.contratista }}{% endif %}</div>
+      {% if c.fecha_inicio %}<div class="text-small text-muted">Vigencia: {{ c.fecha_inicio.strftime('%d-%m-%Y') }} a {{ c.fecha_termino.strftime('%d-%m-%Y') if c.fecha_termino else '—' }}</div>{% endif %}</div>
+    <div class="text-end"><div class="fs-5 fw-bold">{{ ep.periodo }}</div><div class="text-small">EP N° {{ ep.numero or '—' }}</div>
+      <div class="text-small text-muted">Emitido el {{ generado.strftime('%d-%m-%Y') }}</div></div>
+  </div>
+
+  <h2>1. Resumen ejecutivo</h2>
+  <div class="row g-2 mb-2">
+    <div class="col-6 col-md-3"><div class="inf-kpi"><div class="e">Monto vigente</div><div class="v">{{ ind.vigente|money }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="inf-kpi"><div class="e">Acumulado</div><div class="v">{{ ep.monto_acumulado|money }}</div><div class="s">Saldo {{ ind.saldo|money }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="inf-kpi"><div class="e">Avance financiero</div><div class="v">{{ ind.avance|pct }}</div><div class="s">{% if ind.plazo is not none %}Plazo transcurrido {{ ind.plazo|pct }}{% endif %}</div></div></div>
+    <div class="col-6 col-md-3"><div class="inf-kpi"><div class="e">Monto del período</div><div class="v">{{ ep.monto_periodo|money }}</div><div class="s">Promedio 6 meses {{ ind.promedio|money }}</div></div></div>
+  </div>
+  {% set ant = eps[-2] if eps|length > 1 else None %}
+  <ul class="resumen text-small">
+    <li>Al cierre de <b>{{ ep.periodo }}</b> el contrato registra un avance financiero de <b>{{ ind.avance|pct }}</b>{% if ind.plazo is not none %}, con un <b>{{ ind.plazo|pct }}</b> del plazo transcurrido ({{ 'sobre' if ind.avance > ind.plazo else 'bajo' }} el avance lineal esperado en {{ (ind.avance - ind.plazo)|abs|num(1) }} puntos){% endif %}.</li>
+    <li>El estado de pago N° {{ ep.numero or '—' }} suma <b>{{ ep.monto_periodo|money }}</b> neto sin reajuste{% if ant %}, {{ 'un aumento' if ep.monto_periodo >= ant.monto_periodo else 'una disminución' }} de {{ ((ep.monto_periodo - ant.monto_periodo) / ant.monto_periodo * 100)|abs|num(1) if ant.monto_periodo else '—' }}% respecto de {{ ant.periodo }}{% endif %}.</li>
+    {% if reaj and reaj[-1].mes %}<li>El reajuste del período es de <b>{{ reaj[-1].mes|money }}</b>{% if reaj[-1].pct is not none %} ({{ reaj[-1].pct|num(3) }}%){% endif %}; los reajustes acumulados suman <b>{{ reaj[-1].acumulado|money }}</b>.</li>{% endif %}
+    {% if ind.meses_restantes is not none %}<li>Restan <b>{{ ind.meses_restantes }} meses</b> de contrato. Al ritmo promedio reciente, el acumulado proyectado al término es de <b>{{ ind.proyeccion|money }}</b> ({{ (ind.proyeccion / ind.vigente * 100)|pct if ind.vigente else '—' }} del monto vigente){% if ind.agota %}; el saldo alcanzaría hasta <b>{{ MESES[ind.agota[1]-1] }} {{ ind.agota[0] }}</b>{% endif %}.</li>{% endif %}
+    {% if mov %}<li>Los componentes con mayor monto en el período fueron {% for x in mov[:3] %}<b>{{ x.nombre }}</b> ({{ x.periodo|money }}){{ ', ' if not loop.last }}{% endfor %}.</li>{% endif %}
+    {% set alerta_comp = comps|selectattr('senal.0', 'in', ['advertencia', 'critica'])|list %}
+    {% if alerta_comp %}<li>Componentes que requieren atención: {% for x in alerta_comp %}<b>{{ x.nombre }}</b> ({{ x.senal[1]|lower }}){{ ', ' if not loop.last }}{% endfor %}.</li>{% endif %}
+  </ul>
+
+  <h2>2. Avance del contrato</h2>
+  <div class="g1 bloque"><canvas id="gCurva"></canvas></div>
+  <div class="text-small text-muted">Línea punteada gris: avance esperado si el monto se ejecutara en forma lineal durante la vigencia. Punteada azul: proyección al ritmo promedio reciente.</div>
+
+  <h2>3. Avance por componente</h2>
+  <div class="bloque" style="height:{{ [220, 26 * (grafico.comp.avance|length) + 50]|max }}px"><canvas id="gComp"></canvas></div>
+  <table class="table table-sm mt-2">
+    <thead><tr><th>Componente</th><th class="num">Contratado</th><th class="num">Período</th><th class="num">Acumulado</th><th class="num">Avance</th><th class="num">Saldo</th><th>Situación</th></tr></thead>
+    <tbody>{% for x in comps %}<tr><td>{{ x.nombre }}</td><td class="num">{{ x.contratado|money if x.contratado else '—' }}</td><td class="num">{{ x.periodo|money }}</td>
+      <td class="num">{{ x.acumulado|money }}</td><td class="num">{{ x.avance|pct if x.avance is not none else '—' }}</td><td class="num">{{ x.saldo|money if x.saldo is not none else '—' }}</td><td>{{ x.senal[1] }}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr class="fw-bold"><td>Total</td><td class="num">{{ comps|sum(attribute='contratado')|money }}</td><td class="num">{{ comps|sum(attribute='periodo')|money }}</td><td class="num">{{ comps|sum(attribute='acumulado')|money }}</td><td></td><td></td><td></td></tr></tfoot>
+  </table>
+
+  <h2>4. Evolución mensual</h2>
+  <div class="row g-3">
+    <div class="col-md-7"><div class="g2 bloque"><canvas id="gCompMes"></canvas></div></div>
+    <div class="col-md-5"><div class="g2 bloque"><canvas id="gReaj"></canvas></div></div>
+  </div>
+  <table class="table table-sm mt-2">
+    <thead><tr><th>EP</th><th>Período</th><th class="num">Monto del período</th><th class="num">Acumulado</th><th class="num">Avance</th><th class="num">Reajuste</th><th class="num">Total a facturar</th><th>Estado</th></tr></thead>
+    <tbody>{% for e in eps|reverse %}{% if loop.index <= 12 %}<tr><td>{{ e.numero or '—' }}</td><td>{{ e.periodo }}</td><td class="num">{{ e.monto_periodo|money }}</td><td class="num">{{ e.monto_acumulado|money }}</td>
+      <td class="num">{{ (e.monto_acumulado / ind.vigente * 100)|pct if ind.vigente else '—' }}</td><td class="num">{{ e.resumen.get('reajuste_ep')|money }}</td><td class="num">{{ e.resumen.get('total_facturar')|money }}</td><td>{{ e.estado }}</td></tr>{% endif %}{% endfor %}</tbody>
+  </table>
+
+  <div id="secObs">
+  <h2>5. Observaciones y control del período</h2>
+  {% if por_tipo %}<p class="text-small">La revisión del EP N° {{ ep.numero or '—' }} mantiene {{ por_tipo.values()|map('length')|sum }} observación(es) abierta(s){% if resueltas %} y {{ resueltas }} ya resuelta(s){% endif %}:</p>
+  <ul class="text-small">{% for t, lista in por_tipo.items() %}<li><b>{{ t }}</b> ({{ lista|length }}): {{ lista[0].mensaje }}{% if lista|length > 1 %} <span class="text-muted">y {{ lista|length - 1 }} más.</span>{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="text-small">El EP N° {{ ep.numero or '—' }} no presenta observaciones abiertas{% if resueltas %} ({{ resueltas }} revisada(s) y resuelta(s)){% endif %}.</p>{% endif %}
+  {% if c.boleta_vencimiento %}<p class="text-small">Boleta de garantía{% if c.boleta_numero %} N° {{ c.boleta_numero }}{% endif %}: vigente hasta el {{ c.boleta_vencimiento.strftime('%d-%m-%Y') }}.</p>{% endif %}
+  </div>
+
+  <div id="secTraz">
+  <h2>6. Trazabilidad</h2>
+  <table class="table table-sm"><tbody>{% for e in eventos %}<tr><td class="text-nowrap text-muted" style="width:120px">{{ e.fecha|fecha(False) if e.fecha else '' }}</td><td>{{ e.texto }}</td></tr>{% endfor %}</tbody></table>
+  </div>
+{% endif %}
+</div>
+{% if eps %}
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/vendor/app/graficos.js?v=5"></script>
+<script>
+const g = {{ grafico|tojson }};
+Chart.defaults.animation = false;
+const cv = g.curva;
+if (cv) {
+  const ds = [{ label: 'Acumulado real', data: cv.real, borderColor: SERIES[0], backgroundColor: SERIES[0], spanGaps: true }];
+  if (cv.esperado) ds.push({ label: 'Esperado según plazo', data: cv.esperado, borderColor: '#98a2b3', backgroundColor: '#98a2b3', borderDash: [6, 4], pointRadius: 0 });
+  ds.push({ label: 'Proyección', data: cv.proyeccion, borderColor: SERIES[0], backgroundColor: SERIES[0], borderDash: [2, 3], pointRadius: 0 });
+  if (cv.vigente) ds.push({ label: 'Monto vigente', data: cv.labels.map(() => cv.vigente), borderColor: SERIES[7], backgroundColor: SERIES[7], borderDash: [6, 4], borderWidth: 1, pointRadius: 0 });
+  new Chart(document.getElementById('gCurva'), { type: 'line', data: { labels: cv.labels, datasets: ds },
+    options: { interaction: { mode: 'index', intersect: false }, plugins: { tooltip: { filter: it => it.raw != null, callbacks: { label: c => `${c.dataset.label}: ${fmtPesos(c.raw)}` } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 14 } } } } });
+}
+const linea = { id: 'linea', afterDatasetsDraw(ch) { if (g.plazo == null) return; const x = ch.scales.x.getPixelForValue(g.plazo), a = ch.chartArea, ctx = ch.ctx;
+  ctx.save(); ctx.strokeStyle = SERIES[7]; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke();
+  ctx.setLineDash([]); ctx.fillStyle = SERIES[7]; ctx.font = '10px sans-serif'; ctx.fillText('Plazo ' + fmtPct(g.plazo), x + 4, a.top + 10); ctx.restore(); } };
+if (g.comp.avance.length) new Chart(document.getElementById('gComp'), { type: 'bar', plugins: [linea],
+  data: { labels: g.comp.avance.map(x => x.label), datasets: [{ label: 'Avance', data: g.comp.avance.map(x => x.avance), backgroundColor: g.comp.avance.map(x => x.avance > 100 ? SERIES[7] : SERIES[0]) }] },
+  options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtPct(c.raw) } } },
+    scales: { x: { beginAtZero: true, suggestedMax: 100, ticks: { callback: v => v + '%' } }, y: { grid: { display: false } } } } });
+new Chart(document.getElementById('gCompMes'), { type: 'bar',
+  data: { labels: g.labels, datasets: g.comp.mensual.map((s, i) => ({ label: s.label.length > 28 ? s.label.slice(0, 27) + '…' : s.label, data: s.data, backgroundColor: SERIES[i], borderColor: '#fff', borderWidth: { top: 1 } })) },
+  options: { plugins: { title: { display: true, text: 'Monto del período por componente', align: 'start' }, legend: { labels: { font: { size: 10 } } }, tooltip: { mode: 'index', callbacks: { label: c => c.raw ? `${c.dataset.label}: ${fmtPesos(c.raw)}` : null } } },
+    scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ticks: { callback: fmtM } } } } });
+new Chart(document.getElementById('gReaj'), { type: 'bar', data: { labels: g.labels, datasets: [{ label: 'Reajuste', data: g.reaj_mes, backgroundColor: SERIES[1] }] },
+  options: { plugins: { title: { display: true, text: 'Reajuste neto por mes', align: 'start' }, legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw) } } },
+    scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+window.addEventListener('beforeprint', () => Object.values(Chart.instances).forEach(c => c.resize()));
+</script>
+{% endif %}
+</body>
+</html>

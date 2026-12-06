@@ -7,6 +7,7 @@
     <div class="subtitulo">{{ [c.mandante, ('Contratista: ' ~ c.contratista) if c.contratista else None]|select|join(' · ') }}{% if c.fecha_inicio %} · {{ c.fecha_inicio.strftime('%d-%m-%Y') }} a {{ c.fecha_termino.strftime('%d-%m-%Y') if c.fecha_termino else '—' }}{% endif %}</div></div>
   <div class="d-flex gap-2">
     {% if current_user.es_admin %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('correcciones.exportar_contrato', cid=c.id) }}" title="Excel originales de todos los EP, con las correcciones aplicadas"><i class="bi bi-file-earmark-zip"></i> Excel de los EP (.zip)</a>{% endif %}
+<a class="btn btn-sm btn-primary" href="{{ url_for('reportes.reporte_mandante', cid=c.id) }}"><i class="bi bi-file-earmark-richtext"></i> Reporte al mandante</a>
 <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_contrato', cid=c.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
     {% if current_user.es_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('contratos.editar', cid=c.id) }}"><i class="bi bi-pencil"></i> Editar</a>{% endif %}
   </div>
@@ -22,10 +23,38 @@
 </div>
 
 <div class="row g-3 mb-3">
-  <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Acumulado vs monto del contrato</span><span class="ayuda-grafico fw-normal">clic en un punto para abrir el EP</span></div>
-    <div class="card-body"><div class="grafico alto-1"><canvas id="gAcum"></canvas></div></div></div></div>
-  <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Monto del período</span><span class="ayuda-grafico fw-normal">clic en una barra para abrir el EP</span></div>
-    <div class="card-body"><div class="grafico alto-1"><canvas id="gPeriodo"></canvas></div></div></div></div>
+  <div class="col-xl-7"><div class="card h-100"><div class="card-header d-flex flex-wrap gap-2 justify-content-between"><span>Curva S · avance real vs esperado según plazo</span><span class="ayuda-grafico fw-normal">clic en un punto para abrir el EP</span></div>
+    <div class="card-body"><div class="grafico alto-2"><canvas id="gAcum"></canvas></div>
+    {% if not (c.fecha_inicio and c.fecha_termino) %}<div class="text-small text-muted mt-2"><i class="bi bi-info-circle"></i> Registra las fechas de inicio y término del contrato para ver el avance esperado.</div>{% endif %}</div></div></div>
+  <div class="col-xl-5"><div class="card h-100"><div class="card-header d-flex flex-wrap gap-2 justify-content-between"><span>Avance por componente</span><span class="ayuda-grafico fw-normal">{% if grafico.plazo is not none %}línea = plazo transcurrido {{ grafico.plazo|pct }}{% endif %}</span></div>
+    <div class="card-body"><div class="grafico" style="height:{{ [260, 34 * (grafico.comp.avance|length) + 60]|max }}px"><canvas id="gComp"></canvas></div></div></div></div>
+
+  <div class="col-12"><div class="card"><div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center"><span>Control por componente</span>
+    {% if current_user.es_admin %}<button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.querySelectorAll('.renombrar').forEach(e=>e.classList.toggle('d-none'))"><i class="bi bi-pencil"></i> Renombrar componentes</button>{% endif %}</div>
+    <form method="post" action="{{ url_for('contratos.componentes', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0 text-small align-middle">
+      <thead><tr><th>Componente</th><th class="num">Contratado</th><th class="num">Acumulado</th><th style="min-width:130px">Avance</th><th class="num">Desvío vs plazo</th>
+        <th class="num">Último mes</th><th class="num">Prom. 3 meses</th><th class="num">Saldo</th><th class="num">Saldo alcanza</th><th>Señal</th></tr></thead>
+      <tbody>{% for x in comps %}<tr>
+        <td><span class="renombrar-txt">{{ x.nombre }}</span><div class="text-muted" style="font-size:.7rem">{{ x.n }} partida(s){% if x.codigos %} · {{ x.codigos }}{% endif %}</div>
+          {% if current_user.es_admin %}<input name="n_{{ x.clave }}" class="form-control form-control-sm renombrar d-none mt-1" value="{{ x.nombre }}" placeholder="{{ x.auto }}">{% endif %}</td>
+        <td class="num">{{ x.contratado|money if x.contratado else '—' }}</td><td class="num">{{ x.acumulado|money }}</td>
+        <td>{% if x.avance is not none %}<div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" style="height:6px"><div class="progress-bar {{ 'bg-danger' if x.avance > 100 }}" style="width:{{ [x.avance, 100]|min }}%"></div></div><span>{{ x.avance|pct }}</span></div>{% else %}—{% endif %}</td>
+        <td class="num {{ 'text-danger' if x.desvio and x.desvio > 15 else ('text-primary' if x.desvio and x.desvio < -25) }}">{{ ('%+.1f pp'|format(x.desvio)) if x.desvio is not none else '—' }}</td>
+        <td class="num">{{ x.periodo|money }}{% if x.anterior is not none and x.periodo != x.anterior %} <i class="bi {{ 'bi-arrow-up-short text-danger' if x.periodo > x.anterior else 'bi-arrow-down-short text-success' }}" title="Mes anterior {{ x.anterior|money }}"></i>{% endif %}</td>
+        <td class="num">{{ x.promedio|money }}</td><td class="num">{{ x.saldo|money if x.saldo is not none else '—' }}</td>
+        <td class="num">{{ ('%.0f meses'|format(x.meses_saldo)) if x.meses_saldo is not none else '—' }}</td>
+        <td>{% set s = x.senal %}<span class="badge {{ {'ok': 'text-bg-success', 'info': 'text-bg-info', 'advertencia': 'text-bg-warning', 'critica': 'text-bg-danger'}[s[0]] }}">{{ s[1] }}</span></td>
+      </tr>{% endfor %}</tbody></table></div>
+    {% if current_user.es_admin %}<div class="renombrar d-none card-footer bg-body d-flex gap-2 align-items-center"><button class="btn btn-sm btn-primary">Guardar nombres</button><span class="text-small text-muted">Déjalo vacío para usar el nombre automático.</span></div>{% endif %}
+    </form>
+    <div class="card-footer bg-body text-small text-muted">Los componentes agrupan las partidas por el número inicial del ítem (1.1A, 1.2B… → componente 1). "Saldo alcanza" = saldo / promedio de los últimos 3 meses{% if ind and ind.meses_restantes is not none %}; quedan {{ ind.meses_restantes }} meses de contrato{% endif %}.</div>
+  </div></div>
+
+  <div class="col-xl-7"><div class="card h-100"><div class="card-header">Monto del período por componente</div>
+    <div class="card-body"><div class="grafico alto-2"><canvas id="gCompMes"></canvas></div></div></div></div>
+  <div class="col-xl-5"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Monto del período</span><span class="ayuda-grafico fw-normal">clic en una barra para abrir el EP</span></div>
+    <div class="card-body"><div class="grafico alto-2"><canvas id="gPeriodo"></canvas></div></div></div></div>
   {% if reaj %}
   <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Reajustes netos pagados por mes</span><span class="ayuda-grafico fw-normal">clic para abrir el EP</span></div>
     <div class="card-body"><div class="grafico alto-1"><canvas id="gReajMes"></canvas></div></div></div></div>
@@ -65,17 +94,43 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
+{% if eventos %}
+<div class="card mt-3"><div class="card-header d-flex justify-content-between"><span>Trazabilidad</span><span class="text-small fw-normal text-muted">cargas, cambios de estado, correcciones y revisiones</span></div>
+<ul class="list-group list-group-flush text-small linea-tiempo">{% for e in eventos %}
+  <li class="list-group-item d-flex gap-3"><i class="bi {{ e.icono }} text-primary"></i><div class="flex-grow-1"><a href="{{ url_for('estados.detalle', eid=e.ep.id) }}">{{ e.texto }}</a></div>
+  <span class="text-muted text-nowrap">{{ e.fecha|fecha if e.fecha else '' }}</span></li>{% endfor %}</ul></div>
+{% endif %}
 <script src="/vendor/chartjs/chart.umd.min.js"></script>
 <script src="/vendor/app/graficos.js?v=4"></script>
 <script>
 const g = {{ grafico|tojson }};
 const abrir = (el) => { const id = g.ids[el.index]; if (id) location.href = '/estados/' + id; };
-const ds = [{ label: 'Acumulado', data: g.acumulado, borderColor: SERIES[0], backgroundColor: SERIES[0], fill: { target: 'origin', above: 'rgba(37,125,224,.08)' } }];
-if (g.base) ds.push({ label: 'Monto contrato', data: g.labels.map(() => g.base), borderColor: SERIES[7], borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 0, backgroundColor: SERIES[7] });
-new Chart(document.getElementById('gAcum'), { type: 'line', data: { labels: g.labels, datasets: ds },
+const cv = g.curva;
+if (cv) {
+  const dsc = [{ label: 'Acumulado real', data: cv.real, borderColor: SERIES[0], backgroundColor: SERIES[0], spanGaps: true, fill: { target: 'origin', above: 'rgba(37,125,224,.08)' } }];
+  if (cv.esperado) dsc.push({ label: 'Esperado según plazo', data: cv.esperado, borderColor: '#98a2b3', backgroundColor: '#98a2b3', borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 3 });
+  dsc.push({ label: 'Proyección al ritmo actual', data: cv.proyeccion, borderColor: SERIES[0], backgroundColor: SERIES[0], borderDash: [2, 3], pointRadius: 0, pointHoverRadius: 3 });
+  if (cv.vigente) dsc.push({ label: 'Monto vigente', data: cv.labels.map(() => cv.vigente), borderColor: SERIES[7], backgroundColor: SERIES[7], borderDash: [6, 4], borderWidth: 1, pointRadius: 0, pointHoverRadius: 0 });
+  new Chart(document.getElementById('gAcum'), { type: 'line', data: { labels: cv.labels, datasets: dsc },
+    options: { ...clicable(el => { const id = cv.ids[el.index]; if (id) location.href = '/estados/' + id; }), interaction: { mode: 'index', intersect: false },
+      plugins: { tooltip: { filter: it => it.raw != null, callbacks: { label: c => `${c.dataset.label}: ${fmtPesos(c.raw)}${cv.vigente ? ' (' + fmtPct(c.raw / cv.vigente * 100) + ')' : ''}` } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 14 } } } } });
+}
+// Avance por componente con línea de plazo transcurrido
+const lineaPlazo = { id: 'lineaPlazo', afterDatasetsDraw(ch) { if (g.plazo == null) return; const x = ch.scales.x.getPixelForValue(g.plazo), a = ch.chartArea, ctx = ch.ctx;
+  ctx.save(); ctx.strokeStyle = SERIES[7]; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke(); ctx.restore(); } };
+if (g.comp && g.comp.avance.length) new Chart(document.getElementById('gComp'), { type: 'bar', plugins: [lineaPlazo],
+  data: { labels: g.comp.avance.map(x => x.label.length > 34 ? x.label.slice(0, 33) + '…' : x.label), datasets: [{ label: 'Avance', data: g.comp.avance.map(x => x.avance),
+    backgroundColor: g.comp.avance.map(x => x.avance > 100 ? SERIES[7] : SERIES[0]) }] },
+  options: { indexAxis: 'y', interaction: { mode: 'nearest', axis: 'y', intersect: false },
+    plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => g.comp.avance[it[0].dataIndex].label, label: c => 'Avance: ' + fmtPct(c.raw),
+      footer: it => { const x = g.comp.avance[it[0].dataIndex]; return 'Acumulado ' + fmtPesos(x.acumulado) + ' de ' + fmtPesos(x.contratado) + (g.plazo != null ? '\nPlazo transcurrido ' + fmtPct(g.plazo) : ''); } } } },
+    scales: { x: { beginAtZero: true, suggestedMax: 100, ticks: { callback: v => v + '%' } }, y: { grid: { display: false } } } } });
+if (g.comp && g.comp.mensual.length) new Chart(document.getElementById('gCompMes'), { type: 'bar',
+  data: { labels: g.labels, datasets: g.comp.mensual.map((s, i) => ({ label: s.label.length > 30 ? s.label.slice(0, 29) + '…' : s.label, data: s.data, backgroundColor: SERIES[i], borderColor: SUPERFICIE, borderWidth: { top: 2 } })) },
   options: { ...clicable(abrir), interaction: { mode: 'index', intersect: false },
-    plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtPesos(c.raw)}`, footer: it => g.base ? 'Avance: ' + fmtPct(it[0].raw / g.base * 100) : '' } } },
-    scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+    plugins: { tooltip: { callbacks: { label: c => c.raw ? `${c.dataset.label}: ${fmtPesos(c.raw)}` : null, footer: it => 'Total: ' + fmtPesos(it.reduce((a, i) => a + (i.raw || 0), 0)) } } },
+    scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { callback: fmtM } } } } });
 new Chart(document.getElementById('gPeriodo'), { type: 'bar', data: { labels: g.labels, datasets: [{ label: 'Monto del período', data: g.periodo, backgroundColor: SERIES[0] }] },
   options: { ...clicable(abrir), plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw), footer: it => (g.alertas[it[0].dataIndex] || 0) + ' alertas abiertas' } } },
     scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });

@@ -130,6 +130,7 @@ _COLUMNAS_NUEVAS = [
     ("contratos", "boleta_vencimiento", "DATE"),
     ("contratos", "boleta_origen", "VARCHAR(200)"),
     ("documentos", "texto", "TEXT"),
+    ("contratos", "componentes_json", "TEXT"),
 ]
 
 

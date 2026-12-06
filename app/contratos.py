@@ -94,3 +94,21 @@ def eliminar(cid):
     db.session.commit()
     flash("Contrato y sus estados de pago eliminados.", "success")
     return redirect(url_for("contratos.lista"))
+
+
+@bp.route("/<int:cid>/componentes", methods=["POST"])
+@admin_required
+def componentes(cid):
+    import json
+    c = db.get_or_404(Contrato, cid)
+    from .gestion import componentes as calc
+    autos = {x["clave"]: x["auto"] for x in calc(c, c.estados_ordenados())}
+    nombres = {}
+    for k, v in request.form.items():
+        if k.startswith("n_") and v.strip() and v.strip() != autos.get(k[2:]):
+            nombres[k[2:]] = v.strip()[:120]
+    c.componentes_json = json.dumps(nombres, ensure_ascii=False)
+    registrar("componentes_renombrados", c.codigo)
+    db.session.commit()
+    flash("Nombres de componentes guardados.", "success")
+    return redirect(url_for("reportes.contrato", cid=c.id))
