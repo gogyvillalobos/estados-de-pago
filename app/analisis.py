@@ -5,6 +5,34 @@ from .utils import fmt_money, fmt_num
 
 IVA = 0.19
 
+NOMBRES_ALERTA = {
+    "fila_no_cuadra": "Fila no cuadra (ant.+período≠acum.)",
+    "cantidad_no_cuadra": "Cantidades no cuadran",
+    "cantidad_por_precio": "Cantidad × precio ≠ monto",
+    "periodo_negativo": "Monto del período negativo",
+    "sobre_ejecucion": "Partida sobre 100%",
+    "sin_monto_contrato": "Avance sin monto contratado",
+    "total_no_cuadra": "Suma ≠ fila de total",
+    "caratula_no_cuadra": "Carátula no cuadra",
+    "sobre_contrato": "Acumulado sobre el contrato",
+    "dato_inconsistente": "Dato inconsistente",
+    "periodo_inconsistente": "Período inconsistente",
+    "meses_faltantes": "Meses sin EP",
+    "numeracion": "Numeración no correlativa",
+    "partida_nueva": "Partida nueva",
+    "acumulado_no_calza": "Acumulado no calza con mes anterior",
+    "cantidad_no_calza": "Cantidad no calza con mes anterior",
+    "precio_modificado": "Precio unitario modificado",
+    "contrato_modificado": "Contrato modificado",
+    "partida_eliminada": "Partida eliminada",
+    "acumulado_total_no_calza": "Total acumulado no calza",
+    "caratula_no_calza": "Carátula no calza con mes anterior",
+    "reajuste_no_calza": "Reajuste acumulado no calza",
+    "sin_ep_anterior": "Sin EP anterior cargado",
+    "documentacion_incompleta": "Documentación incompleta",
+    "ritmo_contrato": "Saldo se agota antes del término",
+}
+
 
 def _tol(valor, pesos=1.0, rel=0.0):
     return max(pesos, abs(valor or 0) * rel)
@@ -51,6 +79,8 @@ def analizar(ep: EstadoPago):
     _validar_totales(acc, ep)
     _validar_caratula(acc, ep, resumen_filas)
     _validar_meta(acc, ep)
+    _validar_documentos(acc, ep)
+    _validar_ritmo(acc, ep)
     anterior = ep.anterior()
     if anterior:
         _comparar_con_anterior(acc, ep, anterior)
@@ -189,6 +219,37 @@ def _validar_caratula(acc, ep, resumen_filas):
     pagar = _buscar_resumen(resumen_filas, "total a pagar")
     if pagar and pagar.monto_periodo is not None:
         chk("total_facturar", pagar.monto_periodo, "\"TOTAL A PAGAR\" de la hoja de detalle", "critica", 2)
+
+
+def _validar_ritmo(acc, ep):
+    from .reportes import indicadores_contrato
+    c = ep.contrato
+    if not c or not c.fecha_termino:
+        return
+    eps = [e for e in c.estados_ordenados() if e.clave_periodo <= ep.clave_periodo]
+    if len(eps) < 3:
+        return
+    ind = indicadores_contrato(c, eps)
+    if not ind or not ind["agota"]:
+        return
+    anio, mes, meses = ind["agota"]
+    if (anio, mes) < (c.fecha_termino.year, c.fecha_termino.month):
+        acc.add("advertencia", "ritmo_contrato",
+                f"Al ritmo de los últimos EP ({fmt_money(ind['promedio'])}/mes) el saldo del contrato "
+                f"({fmt_money(ind['saldo'])}) alcanza hasta {MESES[mes - 1]} {anio}, antes del término "
+                f"({c.fecha_termino.strftime('%d-%m-%Y')}).", None, ind["vigente"], ind["proyeccion"])
+
+
+def _validar_documentos(acc, ep):
+    from .models import CATEGORIAS_DOC
+    docs = ep.documentos.all()
+    if not docs:
+        return  # EP cargado sin zip: no se controla la documentación
+    presentes = {d.categoria for d in docs}
+    faltan = [nombre for clave, nombre, requerido, _ in CATEGORIAS_DOC if requerido and clave not in presentes]
+    if faltan:
+        acc.add("advertencia", "documentacion_incompleta",
+                f"Documentación incompleta en el zip del EP: falta {', '.join(faltan)}.")
 
 
 def _validar_meta(acc, ep):

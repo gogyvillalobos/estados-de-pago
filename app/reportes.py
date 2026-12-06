@@ -236,3 +236,149 @@ def exportar_anio():
                .order_by(EstadoPago.mes).all())
     _hoja(ws2, _ENC_ALERTAS, _filas_alertas(alertas), {6: 90}, {7: _MONEDA, 8: _MONEDA, 9: _MONEDA})
     return _enviar(wb, f"Estados_de_pago_{anio}.xlsx")
+
+
+# ---------------- Buscador ----------------
+def _filtros_busqueda():
+    from .models import Partida
+    a = request.args
+    q = (a.get("q") or "").strip()
+    cid = a.get("contrato", type=int)
+    desde = a.get("desde") or ""   # AAAA-MM
+    hasta = a.get("hasta") or ""
+    con_monto = bool(a.get("con_monto"))
+    consulta = (db.session.query(Partida, EstadoPago, Contrato)
+                .join(EstadoPago, Partida.estado_pago_id == EstadoPago.id)
+                .join(Contrato, EstadoPago.contrato_id == Contrato.id)
+                .filter(Partida.tipo_fila == "partida"))
+    if q:
+        patron = f"%{q}%"
+        consulta = consulta.filter(db.or_(Partida.descripcion.ilike(patron), Partida.item.ilike(patron)))
+    if cid:
+        consulta = consulta.filter(EstadoPago.contrato_id == cid)
+    for valor, op in ((desde, ">="), (hasta, "<=")):
+        try:
+            y, m = (int(x) for x in valor.split("-")[:2])
+        except ValueError:
+            continue
+        k = EstadoPago.anio * 12 + EstadoPago.mes
+        consulta = consulta.filter(k >= y * 12 + m if op == ">=" else k <= y * 12 + m)
+    if con_monto:
+        consulta = consulta.filter(Partida.monto_periodo != 0, Partida.monto_periodo.isnot(None))
+    consulta = consulta.order_by(Contrato.codigo, EstadoPago.anio, EstadoPago.mes, Partida.orden)
+    return consulta, dict(q=q, contrato=cid, desde=desde, hasta=hasta, con_monto=con_monto)
+
+
+@bp.route("/buscar")
+@login_required
+def buscar():
+    from .models import Documento
+    consulta, f = _filtros_busqueda()
+    hay_filtro = any([f["q"], f["contrato"], f["desde"], f["hasta"], f["con_monto"]])
+    filas = consulta.limit(1000).all() if hay_filtro else []
+    total = len(filas)
+    suma_periodo = sum((p.monto_periodo or 0) for p, _, _ in filas)
+    docs = []
+    if f["q"]:
+        docs = (db.session.query(Documento.id, Documento.nombre, Documento.categoria, EstadoPago, Contrato)
+                .join(EstadoPago, Documento.estado_pago_id == EstadoPago.id)
+                .join(Contrato, EstadoPago.contrato_id == Contrato.id)
+                .filter(db.or_(Documento.nombre.ilike(f"%{f['q']}%"), Documento.ruta.ilike(f"%{f['q']}%")))
+                .order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).limit(200).all())
+    # Serie mensual de lo encontrado (para el gráfico)
+    serie = {}
+    for p, ep, c in filas:
+        k = f"{ep.anio}-{ep.mes:02d}"
+        serie[k] = serie.get(k, 0) + (p.monto_periodo or 0)
+    serie = dict(sorted(serie.items()))
+    return render_template("reportes/buscar.html", filas=filas, total=total, suma_periodo=suma_periodo, docs=docs,
+                           f=f, hay_filtro=hay_filtro, serie=serie,
+                           contratos=Contrato.query.order_by(Contrato.codigo).all())
+
+
+@bp.route("/buscar/exportar")
+@login_required
+def buscar_exportar():
+    consulta, f = _filtros_busqueda()
+    filas = consulta.limit(20000).all()
+    wb = Workbook()
+    _hoja(wb.active, ["Contrato", "Período", "N° EP", "Ítem", "Descripción", "Unidad", "Monto contrato",
+                      "Cant. período", "Monto período", "Acumulado", "% avance"],
+          [[c.codigo, ep.periodo, ep.numero, p.item, p.descripcion, p.unidad, p.monto_contrato, p.cant_periodo,
+            p.monto_periodo, p.monto_acumulado,
+            (p.monto_acumulado or 0) / p.monto_contrato if p.monto_contrato else None] for p, ep, c in filas],
+          {5: 45}, {7: _MONEDA, 9: _MONEDA, 10: _MONEDA, 11: "0.0%"})
+    return _enviar(wb, f"Busqueda_partidas_{datetime.now():%Y%m%d}.xlsx")
+
+
+# ---------------- Estadísticas ----------------
+def _fin_de_mes(anio, mes):
+    from datetime import date
+    import calendar
+    return date(anio, mes, calendar.monthrange(anio, mes)[1])
+
+
+def indicadores_contrato(c, eps=None):
+    """Indicadores de ritmo de un contrato a partir de sus EP ordenados."""
+    eps = eps if eps is not None else c.estados_ordenados()
+    if not eps:
+        return None
+    ult = eps[-1]
+    vigente = ult.resumen.get("valor_contrato_vigente") or c.monto_contrato or ult.monto_contrato
+    ultimos = eps[-6:]
+    promedio = sum(e.monto_periodo or 0 for e in ultimos) / len(ultimos)
+    ind = {"contrato": c, "ultimo": ult, "vigente": vigente, "acumulado": ult.monto_acumulado,
+           "avance": (ult.monto_acumulado / vigente * 100) if vigente else None, "promedio": promedio,
+           "saldo": (vigente - ult.monto_acumulado) if vigente else None, "n_eps": len(eps),
+           "reajustes": ult.resumen.get("reajustes_acumulados"),
+           "plazo": None, "meses_restantes": None, "proyeccion": None, "agota": None}
+    fin_ep = _fin_de_mes(ult.anio, ult.mes)
+    if c.fecha_inicio and c.fecha_termino and c.fecha_termino > c.fecha_inicio:
+        total_dias = (c.fecha_termino - c.fecha_inicio).days
+        ind["plazo"] = max(0, min(100, (fin_ep - c.fecha_inicio).days / total_dias * 100))
+        meses = max(0, (c.fecha_termino.year - ult.anio) * 12 + c.fecha_termino.month - ult.mes)
+        ind["meses_restantes"] = meses
+        ind["proyeccion"] = ult.monto_acumulado + promedio * meses
+    if ind["saldo"] is not None and promedio > 0:
+        meses_agota = ind["saldo"] / promedio
+        k = ult.anio * 12 + ult.mes - 1 + int(meses_agota)
+        ind["agota"] = (k // 12, k % 12 + 1, meses_agota)
+    return ind
+
+
+@bp.route("/estadisticas")
+@login_required
+def estadisticas():
+    from collections import Counter
+    contratos = Contrato.query.order_by(Contrato.codigo).all()
+    indicadores = [i for i in (indicadores_contrato(c) for c in contratos) if i]
+    cid = request.args.get("contrato", type=int) or (indicadores[0]["contrato"].id if indicadores else None)
+    sel = db.session.get(Contrato, cid) if cid else None
+    graf = None
+    if sel:
+        eps = sel.estados_ordenados()
+        ind = indicadores_contrato(sel, eps)
+        vig = ind["vigente"] if ind else None
+        etiquetas = [f"{MESES[e.mes - 1][:3]} {e.anio}" for e in eps]
+        avance_plazo = []
+        for e in eps:
+            if sel.fecha_inicio and sel.fecha_termino and sel.fecha_termino > sel.fecha_inicio:
+                d = (_fin_de_mes(e.anio, e.mes) - sel.fecha_inicio).days / (sel.fecha_termino - sel.fecha_inicio).days
+                avance_plazo.append(round(max(0, min(1, d)) * 100, 1))
+            else:
+                avance_plazo.append(None)
+        top = {}
+        if eps:
+            for p in eps[-1].partidas.filter_by(tipo_fila="partida").all():
+                if p.monto_acumulado:
+                    top[f"{p.item or ''} {(p.descripcion or '')[:30]}".strip()] = p.monto_acumulado
+        top = sorted(top.items(), key=lambda x: -x[1])[:12]
+        graf = {"labels": etiquetas,
+                "avance": [round(e.monto_acumulado / vig * 100, 1) if vig else None for e in eps],
+                "plazo": avance_plazo,
+                "periodo": [round(e.monto_periodo or 0) for e in eps],
+                "reajuste": [round(e.resumen.get("reajuste_ep") or 0) for e in eps],
+                "top_labels": [t[0] for t in top], "top_valores": [round(t[1]) for t in top]}
+    tipos = Counter(t for (t,) in db.session.query(Alerta.tipo).filter(Alerta.resuelta.is_(False)).all())
+    return render_template("reportes/estadisticas.html", indicadores=indicadores, contratos=contratos, sel=sel,
+                           graf=graf, tipos=sorted(tipos.items(), key=lambda x: -x[1]))

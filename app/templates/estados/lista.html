@@ -2,7 +2,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h1 class="h4 mb-0">Estados de pago</h1>
-  <a class="btn btn-primary" href="{{ url_for('estados.subir') }}"><i class="bi bi-upload"></i> Subir Excel</a>
+  <a class="btn btn-primary" href="{{ url_for('estados.subir_zip') }}"><i class="bi bi-upload"></i> Subir EP</a>
 </div>
 {% if pendientes %}<div class="alert alert-info py-2">Tienes {{ pendientes|length }} carga(s) pendientes de revisión:
   {% for p in pendientes %}<a href="{{ url_for('estados.revisar', carga_id=p.id) }}">{{ p.archivo_nombre }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}

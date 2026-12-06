@@ -95,6 +95,8 @@ def badge_estado(estado):
 def init_app(app):
     app.before_request(_check_csrf)
     from .excel_parser import ETIQUETAS_TXT
+    from .analisis import NOMBRES_ALERTA
+    app.jinja_env.globals["nombres_alerta"] = NOMBRES_ALERTA
     app.jinja_env.globals.update(csrf_token=csrf_token, MESES=MESES, ESTADOS_EP=ESTADOS_EP, etiquetas=ETIQUETAS_TXT,
                                  badge_severidad=badge_severidad, badge_estado=badge_estado)
     app.jinja_env.filters.update(num=fmt_num, money=fmt_money, pct=fmt_pct, fecha=fmt_fecha)

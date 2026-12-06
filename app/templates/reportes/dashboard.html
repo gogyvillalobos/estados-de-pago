@@ -31,7 +31,7 @@
   {% elif mes in faltantes.get(c.id, ()) %}<td class="celda-falta" title="Falta EP"></td>
   {% else %}<td></td>{% endif %}
 {% endfor %}</tr>
-{% else %}<tr><td colspan="13" class="text-center text-muted py-4">Sin datos. <a href="{{ url_for('estados.subir') }}">Sube tu primer estado de pago</a>.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="13" class="text-center text-muted py-4">Sin datos. <a href="{{ url_for('estados.subir_zip') }}">Sube tu primer estado de pago</a>.</td></tr>{% endfor %}
 </tbody></table></div></div>
 
 <div class="row g-3">

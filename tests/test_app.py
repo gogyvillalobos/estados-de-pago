@@ -55,8 +55,13 @@ def test_flujo_acumulados(app, admin):
                 "/contratos/1/exportar", f"/estados/{eid}/exportar", "/panel/exportar?anio=2026"):
         assert admin.get(url).status_code == 200, url
 
-    # Duplicado sin reemplazar -> rechazado
+    # Mismo archivo -> se reconoce como ya cargado
     r = admin.post("/estados/subir", {"contrato_id": "1", "archivos": (io.BytesIO(ene), "ene.xlsx")},
+                   content_type="multipart/form-data", follow_redirects=True)
+    assert "ya estaba cargado" in r.get_data(as_text=True)
+    # Otra versión del mismo mes sin reemplazar -> rechazado
+    ene2 = excel_simple("Enero 2026", 1, filas=[("1.1", "Excavación", "m3", 100, 10000, 1000000, 200000, 300000, 500000)])
+    r = admin.post("/estados/subir", {"contrato_id": "1", "archivos": (io.BytesIO(ene2), "ene.xlsx")},
                    content_type="multipart/form-data", follow_redirects=True)
     assert "ya existe" in r.get_data(as_text=True)
 
@@ -150,3 +155,44 @@ def test_admin_bootstrap(app):
     from conftest import Cliente
     r = Cliente(app).login("rvillalobosg@gmail.com", "Emiliano2021")
     assert "Panel" in r.get_data(as_text=True)
+
+
+def test_zip_api(app, admin):
+    """Simula lo que hace el navegador al abrir un .zip: envía cada Excel y documento por separado."""
+    import json as _json
+    admin.post("/contratos/nuevo", {"codigo": "C-9", "nombre": "Zip"})
+    admin.get("/estados/subir/zip")
+    tok = admin.t
+    h = {"X-CSRF-Token": tok}
+    ene = excel_simple("Enero 2026", 1)
+    r = admin.c.post("/api/excel", data={"archivo": (io.BytesIO(ene), "EP 1.xlsx"), "contrato_id": "1",
+                                          "fecha": "2026-02-01T10:00:00Z", "ruta": "hist/EdP 1 enero/EP 1.xlsx"},
+                     headers=h, content_type="multipart/form-data")
+    j = r.get_json()
+    assert j["accion"] == "creado" and j["numero"] == 1
+    # Versión más antigua del mismo mes -> omitida; más nueva -> reemplaza
+    ene_b = excel_simple("Enero 2026", 1, filas=[("1.1", "Excavación", "m3", 100, 10000, 1000000, 200000, 100000, 300000)])
+    r = admin.c.post("/api/excel", data={"archivo": (io.BytesIO(ene_b), "EP 1 v0.xlsx"), "contrato_id": "1",
+                                          "fecha": "2026-01-15T10:00:00Z"}, headers=h, content_type="multipart/form-data")
+    assert r.get_json()["accion"] == "omitido"
+    r = admin.c.post("/api/excel", data={"archivo": (io.BytesIO(ene_b), "EP 1 v2.xlsx"), "contrato_id": "1",
+                                          "fecha": "2026-03-01T10:00:00Z"}, headers=h, content_type="multipart/form-data")
+    assert r.get_json()["accion"] == "reemplazado"
+    eid = r.get_json()["ep_id"]
+    # Un Excel que no es EP se omite
+    from openpyxl import Workbook
+    wb = Workbook(); wb.active.append(["hola", "mundo"]); b = io.BytesIO(); wb.save(b)
+    r = admin.c.post("/api/excel", data={"archivo": (io.BytesIO(b.getvalue()), "otro.xlsx")}, headers=h,
+                     content_type="multipart/form-data")
+    assert r.get_json()["accion"] == "omitido"
+    # Documentos
+    r = admin.c.post("/api/documento", data={"archivo": (io.BytesIO(b"%PDF-1"), "c.pdf"), "ep_id": str(eid),
+                                              "ruta": "hist/EdP 1 enero/a) Caratula/c.pdf"}, headers=h,
+                     content_type="multipart/form-data")
+    assert r.get_json()["accion"] == "creado"
+    admin.c.post("/api/carpeta", data=_json.dumps({"ep_ids": [eid]}), headers={**h, "Content-Type": "application/json"})
+    with app.app_context():
+        ep = db.session.get(EstadoPago, eid)
+        a = ep.alertas.filter_by(tipo="documentacion_incompleta").first()
+        assert a and "F30" in a.mensaje and "Carátula" not in a.mensaje
+    assert admin.get(f"/estados/{eid}").status_code == 200

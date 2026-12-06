@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h4 mb-0">Subir estados de pago</h1>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.subir') }}">Formulario manual (un Excel, indicando mes y año)</a>
+</div>
+<div class="row g-3">
+<div class="col-lg-7">
+  <div class="card mb-3"><div class="card-body">
+    <div id="zona" class="border border-2 border-dashed rounded p-4 text-center" style="border-style:dashed!important;cursor:pointer">
+      <i class="bi bi-file-earmark-zip" style="font-size:2rem;color:#1f3a5f"></i>
+      <div class="mt-2"><b>Arrastra aquí los .zip de los estados de pago</b> o haz clic para elegirlos</div>
+      <div class="text-muted text-small">También acepta Excel sueltos (.xlsx). Puedes subir todo el historial de una vez.</div>
+      <input type="file" id="archivos" accept=".zip,.xlsx,.xlsm" multiple hidden>
+    </div>
+    <div class="row g-2 mt-2 align-items-end">
+      <div class="col-md-7"><label class="form-label text-small mb-0">Contrato</label>
+        <select id="contrato" class="form-select form-select-sm"><option value="auto">Detectar desde cada archivo</option>
+        {% for c in contratos %}<option value="{{ c.id }}">{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}</select></div>
+      <div class="col-md-5 text-small text-muted">Si un mes ya existe, se reemplaza solo si el Excel del zip es más reciente{% if not current_user.es_admin %} (solo administradores){% endif %}.</div>
+    </div>
+  </div></div>
+  <div class="card d-none" id="panel-progreso"><div class="card-body">
+    <div class="d-flex justify-content-between"><b id="estado-txt">Procesando…</b><span class="text-small text-muted" id="conteo"></span></div>
+    <div class="progress my-2" style="height:8px"><div class="progress-bar" id="barra" style="width:0%"></div></div>
+    <div id="resumen" class="mb-2"></div>
+    <ul class="list-group list-group-flush text-small" id="log" style="max-height:420px;overflow:auto"></ul>
+  </div></div>
+</div>
+<div class="col-lg-5"><div class="card"><div class="card-body text-small">
+  <h2 class="h6">Cómo funciona</h2>
+  <ol class="mb-2">
+    <li>El zip se abre en tu navegador, así que no hay límite de tamaño para el historial completo.</li>
+    <li>Cada Excel de estado de pago se lee y analiza (hoja <i>ESTADO DE PAGO</i> y <i>Carátula</i>). Los Excel que no son EP se omiten.</li>
+    <li>Si hay varias versiones del mismo mes, queda la más reciente.</li>
+    <li>Los demás archivos (PDF de carátula, F30, F30-1, boleta de garantía, KPI, imputaciones…) se guardan en el EP de su carpeta (p. ej. <i>EdP 13 octubre</i> → EP N° 13), y se avisa si falta documentación obligatoria.</li>
+    <li>Al terminar se recalculan las alertas de los meses cargados.</li>
+  </ol>
+</div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/vendor/jszip/jszip.min.js"></script>
+<script>
+const CSRF = "{{ csrf_token() }}";
+const MAX_DOC = 15 * 1024 * 1024;
+const zona = document.getElementById('zona'), input = document.getElementById('archivos');
+zona.onclick = () => input.click();
+zona.ondragover = e => { e.preventDefault(); zona.classList.add('bg-light'); };
+zona.ondragleave = () => zona.classList.remove('bg-light');
+zona.ondrop = e => { e.preventDefault(); zona.classList.remove('bg-light'); procesar([...e.dataTransfer.files]); };
+input.onchange = () => procesar([...input.files]);
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ICONO = {creado:'bi-check-circle-fill text-success', reemplazado:'bi-arrow-repeat text-primary', omitido:'bi-dash-circle text-secondary', revisar:'bi-pencil-square text-warning', error:'bi-x-circle-fill text-danger'};
+function log(r, link) {
+  const li = document.createElement('li');
+  li.className = 'list-group-item px-0';
+  li.innerHTML = `<i class="bi ${ICONO[r.accion] || 'bi-info-circle'}"></i> ${esc(r.mensaje)}` +
+    (r.criticas ? ` <span class="badge text-bg-danger">${r.criticas} críticas</span>` : '') +
+    (link ? ` <a href="${link}">ver</a>` : '');
+  document.getElementById('log').prepend(li);
+}
+function numeroEP(ruta) {
+  for (const seg of ruta.split('/').slice(0, -1)) {
+    const m = seg.match(/\bE\.?D?\.?P\.?\s*(?:N[°ºo.]*\s*)?(\d{1,3})\b/i);
+    if (m) return { n: parseInt(m[1]), clave: ruta.split('/').slice(0, ruta.split('/').indexOf(seg) + 1).join('/') };
+  }
+  return { n: null, clave: ruta.split('/').slice(0, -1).join('/') };
+}
+async function enviar(url, form) {
+  const r = await fetch(url, { method: 'POST', body: form, headers: { 'X-CSRF-Token': CSRF } });
+  if (!r.ok) return { accion: 'error', mensaje: `Error del servidor (${r.status})` };
+  return r.json();
+}
+
+async function procesar(archivos) {
+  if (!archivos.length) return;
+  document.getElementById('panel-progreso').classList.remove('d-none');
+  const excels = [], docs = [];
+  for (const f of archivos) {
+    if (/\.zip$/i.test(f.name)) {
+      let zip;
+      try { zip = await JSZip.loadAsync(f); } catch (e) { log({accion:'error', mensaje:`${f.name}: no se pudo abrir el zip`}); continue; }
+      zip.forEach((ruta, e) => {
+        if (e.dir || /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db)/.test(ruta)) return;
+        const nombre = ruta.split('/').pop();
+        if (nombre.startsWith('~$') || nombre.startsWith('.')) return;
+        const item = { ruta: f.name.replace(/\.zip$/i, '') + '/' + ruta, nombre, fecha: e.date, obtener: () => e.async('blob') };
+        (/\.(xlsx|xlsm)$/i.test(nombre) ? excels : docs).push(item);
+      });
+    } else if (/\.(xlsx|xlsm)$/i.test(f.name)) {
+      excels.push({ ruta: f.name, nombre: f.name, fecha: new Date(f.lastModified), obtener: async () => f });
+    }
+  }
+  excels.sort((a, b) => a.fecha - b.fecha);
+  const total = excels.length + docs.length;
+  let hechos = 0;
+  const avanzar = () => { hechos++; document.getElementById('barra').style.width = (100 * hechos / Math.max(total, 1)) + '%';
+    document.getElementById('conteo').textContent = `${hechos} de ${total}`; };
+  document.getElementById('estado-txt').textContent = `Leyendo ${excels.length} Excel…`;
+
+  const contrato = document.getElementById('contrato').value;
+  const resultados = [];
+  for (const x of excels) {
+    const fd = new FormData();
+    fd.append('archivo', await x.obtener(), x.nombre);
+    fd.append('fecha', x.fecha.toISOString());
+    fd.append('ruta', x.ruta);
+    fd.append('contrato_id', contrato);
+    let r;
+    try { r = await enviar('/api/excel', fd); } catch (e) { r = { accion: 'error', mensaje: `${x.nombre}: ${e}` }; }
+    r.ruta = x.ruta;
+    resultados.push(r);
+    log(r, r.url || (r.ep_id ? `/estados/${r.ep_id}` : null));
+    avanzar();
+  }
+
+  // Asociar documentos al EP de su carpeta
+  const eps = resultados.filter(r => r.ep_id);
+  const epPara = ruta => {
+    const { n, clave } = numeroEP(ruta);
+    let c = eps.filter(r => r.numero === n);
+    if (c.length > 1) c = c.filter(r => r.ruta.startsWith(clave)).concat(c);
+    if (c.length) return c[0];
+    const mismos = eps.filter(r => r.ruta.startsWith(clave)).sort((a, b) => (b.numero || 0) - (a.numero || 0));
+    return mismos[0] || null;
+  };
+  document.getElementById('estado-txt').textContent = `Guardando ${docs.length} documentos…`;
+  for (const d of docs) {
+    const ep = epPara(d.ruta);
+    if (!ep) { log({ accion: 'omitido', mensaje: `${d.ruta}: no se encontró el EP de esta carpeta.` }); avanzar(); continue; }
+    const blob = await d.obtener();
+    if (blob.size > MAX_DOC) { log({ accion: 'omitido', mensaje: `${d.ruta}: supera 15 MB, no se guardó.` }); avanzar(); continue; }
+    const fd = new FormData();
+    fd.append('archivo', blob, d.nombre);
+    fd.append('ruta', d.ruta);
+    fd.append('ep_id', ep.ep_id);
+    fd.append('fecha', d.fecha.toISOString());
+    let r;
+    try { r = await enviar('/api/documento', fd); } catch (e) { r = { accion: 'error', mensaje: `${d.ruta}: ${e}` }; }
+    if (r.accion !== 'omitido') log(r);
+    avanzar();
+  }
+
+  const ids = [...new Set(eps.map(r => r.ep_id))];
+  if (ids.length) {
+    document.getElementById('estado-txt').textContent = 'Recalculando alertas…';
+    await fetch('/api/carpeta', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ ep_ids: ids }) });
+  }
+  const cuenta = a => resultados.filter(r => r.accion === a).length;
+  document.getElementById('estado-txt').textContent = 'Listo';
+  document.getElementById('resumen').innerHTML =
+    `<span class="badge text-bg-success">${cuenta('creado')} nuevos</span> <span class="badge text-bg-primary">${cuenta('reemplazado')} actualizados</span> ` +
+    `<span class="badge text-bg-secondary">${cuenta('omitido')} omitidos</span> <span class="badge text-bg-danger">${cuenta('error')} con error</span>` +
+    (cuenta('revisar') ? ` <span class="badge text-bg-warning">${cuenta('revisar')} por revisar</span>` : '') +
+    ` · <a href="/panel">Ir al panel</a> · <a href="/alertas">Ver alertas</a>`;
+  input.value = '';
+}
+</script>
+{% endblock %}

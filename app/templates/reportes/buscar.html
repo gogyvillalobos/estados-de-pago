@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h4 mb-3">Buscar partidas y documentos</h1>
+<form class="card mb-3"><div class="card-body row g-2 align-items-end">
+  <div class="col-md-4"><label class="form-label text-small mb-0">Texto (ítem o descripción, nombre de documento)</label>
+    <input name="q" class="form-control form-control-sm" value="{{ f.q }}" placeholder="Ej.: Ingeniero de contratos, 1.3B, gastos reembolsables, F30"></div>
+  <div class="col-md-2"><label class="form-label text-small mb-0">Contrato</label>
+    <select name="contrato" class="form-select form-select-sm"><option value="">Todos</option>
+    {% for c in contratos %}<option value="{{ c.id }}" {% if f.contrato == c.id %}selected{% endif %}>{{ c.codigo }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label text-small mb-0">Desde</label><input type="month" name="desde" class="form-control form-control-sm" value="{{ f.desde }}"></div>
+  <div class="col-md-2"><label class="form-label text-small mb-0">Hasta</label><input type="month" name="hasta" class="form-control form-control-sm" value="{{ f.hasta }}"></div>
+  <div class="col-md-2"><div class="form-check"><input class="form-check-input" type="checkbox" name="con_monto" id="cm" value="1" {% if f.con_monto %}checked{% endif %}>
+    <label class="form-check-label text-small" for="cm">Solo con monto en el período</label></div></div>
+  <div class="col-12 d-flex gap-2"><button class="btn btn-sm btn-primary"><i class="bi bi-search"></i> Buscar</button>
+    {% if hay_filtro %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.buscar_exportar', **request.args) }}"><i class="bi bi-file-earmark-excel"></i> Exportar resultado</a>{% endif %}</div>
+</div></form>
+{% if hay_filtro %}
+<div class="row g-3 mb-3">
+  <div class="col-md-4"><div class="card kpi"><div class="card-body"><div class="etiqueta">Registros encontrados</div><div class="valor">{{ total|num }}{% if total >= 1000 %}+{% endif %}</div></div></div></div>
+  <div class="col-md-4"><div class="card kpi"><div class="card-body"><div class="etiqueta">Suma monto del período</div><div class="valor">{{ suma_periodo|money }}</div></div></div></div>
+  <div class="col-md-4"><div class="card kpi"><div class="card-body"><div class="etiqueta">Documentos</div><div class="valor">{{ docs|length }}</div></div></div></div>
+</div>
+{% if serie|length > 1 %}<div class="card mb-3"><div class="card-body"><canvas id="graf" height="70"></canvas></div></div>{% endif %}
+{% if docs %}
+<div class="card mb-3"><div class="card-header bg-white"><b>Documentos</b></div><ul class="list-group list-group-flush text-small">
+{% for d in docs %}<li class="list-group-item"><a href="{{ url_for('estados.documento', did=d.id) }}" target="_blank">{{ d.nombre }}</a> · <a href="{{ url_for('estados.detalle', eid=d[3].id) }}">{{ d[4].codigo }} {{ d[3].periodo }}</a></li>{% endfor %}
+</ul></div>
+{% endif %}
+<div class="card"><div class="table-responsive table-scroll"><table class="table table-sm tabla-compacta mb-0 text-small">
+<thead><tr><th>Contrato</th><th>Período</th><th>Ítem</th><th>Descripción</th><th class="num">Monto contrato</th><th class="num">Cant. período</th><th class="num">Monto período</th><th class="num">Acumulado</th><th class="num">% avance</th></tr></thead>
+<tbody>{% for p, ep, c in filas %}<tr><td>{{ c.codigo }}</td><td><a href="{{ url_for('estados.detalle', eid=ep.id) }}">{{ ep.periodo }}</a></td><td>{{ p.item or '' }}</td><td>{{ p.descripcion or '' }}</td>
+<td class="num">{{ p.monto_contrato|money }}</td><td class="num">{{ p.cant_periodo|num(3) if p.cant_periodo else '' }}</td><td class="num">{{ p.monto_periodo|money }}</td><td class="num">{{ p.monto_acumulado|money }}</td>
+<td class="num">{{ ((p.monto_acumulado or 0) / p.monto_contrato * 100)|pct if p.monto_contrato else '' }}</td></tr>
+{% else %}<tr><td colspan="9" class="text-center text-muted py-4">Sin resultados.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if serie|length > 1 %}
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script>
+const s = {{ serie|tojson }};
+new Chart(document.getElementById('graf'), { type: 'bar', data: { labels: Object.keys(s), datasets: [{ label: 'Monto del período (resultado de la búsqueda)', data: Object.values(s), backgroundColor: '#2563eb', borderRadius: 3 }] },
+  options: { plugins: { tooltip: { callbacks: { label: c => '$' + Math.round(c.parsed.y).toLocaleString('es-CL') } } }, scales: { y: { ticks: { callback: v => (v/1e6).toLocaleString('es-CL') + 'M' } } } } });
+</script>
+{% endif %}
+{% endblock %}

@@ -98,10 +98,32 @@ def create_app(config=None):
             db.create_all()
         except Exception:  # carrera entre instancias al crear tablas
             db.session.rollback()
+        _migrar()
         _crear_admin_inicial()
         _aplicar_admin_bootstrap()
 
     return app
+
+
+# Columnas agregadas después de la primera versión (create_all no altera tablas existentes)
+_COLUMNAS_NUEVAS = [
+    ("estados_pago", "archivo_fecha", "TIMESTAMP"),
+    ("estados_pago", "archivo_sha", "VARCHAR(64)"),
+    ("estados_pago", "archivo_ruta", "TEXT"),
+]
+
+
+def _migrar():
+    from sqlalchemy import inspect, text
+    insp = inspect(db.engine)
+    for tabla, columna, tipo in _COLUMNAS_NUEVAS:
+        try:
+            existentes = {c["name"] for c in insp.get_columns(tabla)}
+            if columna not in existentes:
+                with db.engine.begin() as con:
+                    con.execute(text(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}"))
+        except Exception as e:  # otra instancia la agregó al mismo tiempo
+            print(f"[estados-de-pago] migración {tabla}.{columna}: {e}")
 
 
 @login_manager.user_loader

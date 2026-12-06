@@ -100,6 +100,9 @@ class EstadoPago(db.Model):
 
     archivo_nombre = db.Column(db.String(255))
     archivo_datos = db.Column(db.LargeBinary)
+    archivo_fecha = db.Column(db.DateTime)  # fecha de modificación del Excel (dentro del zip)
+    archivo_sha = db.Column(db.String(64))
+    archivo_ruta = db.Column(db.Text)  # ruta dentro del zip
     hoja = db.Column(db.String(255))
     mapeo_json = db.Column(db.Text)
     # Valores leídos de la carátula (valor contrato, cobrado a la fecha, reajustes, IVA, etc.)
@@ -116,6 +119,8 @@ class EstadoPago(db.Model):
                                cascade="all, delete-orphan", order_by="Partida.orden")
     alertas = db.relationship("Alerta", backref="estado_pago", lazy="dynamic",
                               cascade="all, delete-orphan")
+    documentos = db.relationship("Documento", backref="estado_pago", lazy="dynamic",
+                                 cascade="all, delete-orphan")
 
     @property
     def periodo(self):
@@ -240,3 +245,33 @@ class Configuracion(db.Model):
     __tablename__ = "configuracion"
     clave = db.Column(db.String(100), primary_key=True)
     valor = db.Column(db.Text)
+
+
+# Categorías de documentos según las carpetas del zip mensual (a) Carátula, b) Detalle imputaciones, ...)
+CATEGORIAS_DOC = [
+    ("caratula", "Carátula", True, ("caratula",)),
+    ("imputaciones", "Detalle imputaciones", True, ("imputacion", "imputaciones", "ceco")),
+    ("avance_fisico", "Respaldo avance físico", True, ("avance fisico", "respaldo")),
+    ("f30_1", "F30-1", True, ("f30 1", "f301")),
+    ("f30", "F30", True, ("f30",)),
+    ("boleta", "Boleta de garantía", False, ("boleta", "garantia")),
+    ("kpi", "KPI", False, ("kpi",)),
+    ("inicial", "EDP inicial / detalle", False, ("inicial", "detalle")),
+    ("otros", "Otros", False, ()),
+]
+
+
+class Documento(db.Model):
+    __tablename__ = "documentos"
+    id = db.Column(db.Integer, primary_key=True)
+    estado_pago_id = db.Column(db.Integer, db.ForeignKey("estados_pago.id"), nullable=False, index=True)
+    categoria = db.Column(db.String(30), default="otros")
+    carpeta = db.Column(db.Text)
+    nombre = db.Column(db.Text, nullable=False)
+    ruta = db.Column(db.Text)
+    tamano = db.Column(db.Integer)
+    sha256 = db.Column(db.String(64), index=True)
+    fecha_archivo = db.Column(db.DateTime)
+    datos = db.Column(db.LargeBinary)
+    subido_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)

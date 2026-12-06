@@ -1,8 +1,9 @@
 import io
 import json
+import re
 from datetime import datetime
 
-from flask import (Blueprint, render_template, request, redirect, url_for, flash, send_file, abort)
+from flask import (Blueprint, render_template, request, redirect, url_for, flash, send_file, abort, jsonify)
 from flask_login import login_required, current_user
 
 from .models import db, Contrato, EstadoPago, Partida, Alerta, CargaTemporal, ESTADOS_EP, MESES
@@ -72,70 +73,217 @@ def subir():
     if not archivos:
         flash("Selecciona al menos un archivo Excel.", "danger")
         return redirect(url_for("estados.subir"))
-    cid = request.form.get("contrato_id")
     anio_form = request.form.get("anio", type=int)
     mes_form = request.form.get("mes", type=int)
-    revisar = bool(request.form.get("revisar"))
-    reemplazar = bool(request.form.get("reemplazar")) and current_user.es_admin
     if len(archivos) > 1 and (anio_form or mes_form):
         flash("Con varios archivos a la vez, el año y mes se detectan desde cada archivo.", "info")
         anio_form = mes_form = None
+    opciones = dict(contrato_sel=request.form.get("contrato_id"), anio=anio_form, mes=mes_form,
+                    revisar=bool(request.form.get("revisar")),
+                    reemplazar=bool(request.form.get("reemplazar")) and current_user.es_admin)
 
     lecturas = []
     for f in archivos:
-        nombre = f.filename
-        if not nombre.lower().endswith(EXT_PERMITIDAS):
-            flash(f"{nombre}: formato no admitido (usa .xlsx o .xlsm).", "danger")
-            continue
-        datos = f.read()
-        try:
-            r = leer_excel(datos)
-        except Exception as e:  # archivo corrupto o no es Excel
-            flash(f"{nombre}: no se pudo leer el archivo ({e}).", "danger")
-            continue
-        lecturas.append((nombre, datos, r))
-
+        lec = _leer(f.filename, f.read())
+        if "error" in lec:
+            flash(lec["error"], "danger")
+        else:
+            lecturas.append(lec)
     # Guardar en orden cronológico para que cada mes se compare con el anterior
-    lecturas.sort(key=lambda x: (anio_form or x[2].meta.get("anio") or 0, mes_form or x[2].meta.get("mes") or 0))
-    por_revisar, guardados = [], []
-    for nombre, datos, r in lecturas:
-        meta = r.meta
-        if cid and cid != "auto":
-            contrato = db.session.get(Contrato, int(cid))
-        else:
-            contrato = _contrato_desde_meta(meta)
-        anio = anio_form or meta.get("anio")
-        mes = mes_form or meta.get("mes")
-        if not contrato or not anio or not mes:
-            faltan = [n for n, v in (("contrato", contrato), ("año", anio), ("mes", mes)) if not v]
-            flash(f"{nombre}: no se pudo detectar {', '.join(faltan)}. Indícalo en el formulario.", "warning")
-            continue
-        carga = CargaTemporal(usuario_id=current_user.id, contrato_id=contrato.id, anio=anio, mes=mes,
-                              archivo_nombre=nombre, archivo_datos=datos, reemplazar=reemplazar)
-        db.session.add(carga)
-        db.session.flush()
-        if revisar or r.advertencias:
-            por_revisar.append(carga)
-            continue
-        ep, error = _confirmar(carga, r)
-        if error:
-            flash(f"{nombre}: {error}", "danger")
-            db.session.delete(carga)
-        else:
-            guardados.append(ep)
+    lecturas.sort(key=lambda x: (anio_form or x["r"].meta.get("anio") or 0, mes_form or x["r"].meta.get("mes") or 0))
+    resultados = [procesar_excel(lec, **opciones) for lec in lecturas]
     db.session.commit()
 
-    for ep in guardados:
-        n = ep.alertas.filter_by(resuelta=False).count()
-        crit = ep.alertas.filter_by(resuelta=False, severidad="critica").count()
-        flash(f"EP {ep.contrato.codigo} {ep.periodo} guardado: {n} alertas ({crit} críticas).",
-              "warning" if crit else "success")
-    if por_revisar:
-        flash(f"{len(por_revisar)} archivo(s) requieren revisar el mapeo de columnas antes de guardarse.", "info")
-        return redirect(url_for("estados.revisar", carga_id=por_revisar[0].id))
+    revisar = [x for x in resultados if x["accion"] == "revisar"]
+    guardados = [x for x in resultados if x["accion"] in ("creado", "reemplazado")]
+    for x in resultados:
+        cat = {"creado": "success", "reemplazado": "success", "omitido": "info", "revisar": "info"}.get(x["accion"], "danger")
+        if x.get("criticas"):
+            cat = "warning"
+        flash(x["mensaje"], cat)
+    if revisar:
+        return redirect(revisar[0]["url"])
     if len(guardados) == 1:
-        return redirect(url_for("estados.detalle", eid=guardados[0].id))
+        return redirect(url_for("estados.detalle", eid=guardados[0]["ep_id"]))
     return redirect(url_for("estados.lista"))
+
+
+def _leer(nombre, datos):
+    if not nombre.lower().endswith(EXT_PERMITIDAS):
+        return {"error": f"{nombre}: formato no admitido (usa .xlsx, .xlsm o un .zip)."}
+    try:
+        return {"nombre": nombre, "datos": datos, "r": leer_excel(datos)}
+    except Exception as e:  # archivo corrupto o no es Excel
+        return {"error": f"{nombre}: no se pudo leer el archivo ({e})."}
+
+
+def procesar_excel(lec, contrato_sel=None, anio=None, mes=None, revisar=False, reemplazar=False,
+                   fecha_archivo=None, ruta=None, solo_mas_nuevo=False, desde_zip=False):
+    """Guarda un Excel ya leído. Devuelve un dict con accion: creado | reemplazado | omitido | revisar | error."""
+    import hashlib
+    nombre, datos, r = lec["nombre"], lec["datos"], lec["r"]
+    meta = r.meta
+    if desde_zip and (r.advertencias or not r.filas):
+        return {"accion": "omitido", "archivo": nombre,
+                "mensaje": f"{nombre}: no parece un estado de pago (no se reconocieron sus columnas); se omitió."}
+    if contrato_sel and contrato_sel != "auto":
+        contrato = db.session.get(Contrato, int(contrato_sel))
+    else:
+        contrato = _contrato_desde_meta(meta)
+    anio = anio or meta.get("anio")
+    mes = mes or meta.get("mes")
+    if not contrato or not anio or not mes:
+        faltan = [n for n, v in (("contrato", contrato), ("año", anio), ("mes", mes)) if not v]
+        return {"accion": "error", "archivo": nombre,
+                "mensaje": f"{nombre}: no se pudo detectar {', '.join(faltan)}. Súbelo desde el formulario indicándolo."}
+    sha = hashlib.sha256(datos).hexdigest()
+    base = {"archivo": nombre, "contrato_id": contrato.id, "contrato": contrato.codigo,
+            "numero": meta.get("numero"), "periodo": f"{MESES[mes - 1]} {anio}"}
+    existente = EstadoPago.query.filter_by(contrato_id=contrato.id, anio=anio, mes=mes).first()
+    if existente:
+        if existente.archivo_sha == sha:
+            return {**base, "accion": "omitido", "ep_id": existente.id,
+                    "mensaje": f"{nombre}: EP {contrato.codigo} {existente.periodo} ya estaba cargado (mismo archivo)."}
+        mas_nuevo = bool(fecha_archivo and (not existente.archivo_fecha or fecha_archivo > existente.archivo_fecha))
+        if solo_mas_nuevo:
+            reemplazar = mas_nuevo and current_user.es_admin
+        if not reemplazar:
+            motivo = ("ya hay una versión igual o más reciente" if solo_mas_nuevo and not mas_nuevo
+                      else "solo un administrador puede reemplazarlo" if solo_mas_nuevo
+                      else "marca \"Reemplazar si existe\" para actualizarlo")
+            return {**base, "accion": "omitido", "ep_id": existente.id,
+                    "mensaje": f"{nombre}: ya existe el EP {contrato.codigo} {existente.periodo}; {motivo}."}
+    carga = CargaTemporal(usuario_id=current_user.id, contrato_id=contrato.id, anio=anio, mes=mes,
+                          archivo_nombre=nombre, archivo_datos=datos, reemplazar=bool(reemplazar))
+    db.session.add(carga)
+    db.session.flush()
+    if revisar or r.advertencias:
+        return {**base, "accion": "revisar", "url": url_for("estados.revisar", carga_id=carga.id),
+                "mensaje": f"{nombre}: requiere revisar el mapeo de columnas antes de guardarse."}
+    ep, error = _confirmar(carga, r)
+    if error:
+        db.session.delete(carga)
+        return {**base, "accion": "error", "mensaje": f"{nombre}: {error}"}
+    ep.archivo_fecha, ep.archivo_sha, ep.archivo_ruta = fecha_archivo, sha, ruta
+    n = ep.alertas.filter_by(resuelta=False).count()
+    crit = ep.alertas.filter_by(resuelta=False, severidad="critica").count()
+    accion = "reemplazado" if existente else "creado"
+    return {**base, "accion": accion, "ep_id": ep.id, "numero": ep.numero, "alertas": n, "criticas": crit,
+            "mensaje": f"EP {contrato.codigo} {ep.periodo} {'actualizado' if existente else 'guardado'}: "
+                       f"{n} alertas ({crit} críticas)."}
+
+
+# ---------------- Carga desde .zip (se descomprime en el navegador) ----------------
+@bp.route("/estados/subir/zip", methods=["GET"])
+@login_required
+def subir_zip():
+    contratos = Contrato.query.filter_by(activo=True).order_by(Contrato.codigo).all()
+    return render_template("estados/subir_zip.html", contratos=contratos)
+
+
+def _fecha_iso(v):
+    try:
+        return datetime.fromisoformat(v.replace("Z", "+00:00")).replace(tzinfo=None) if v else None
+    except ValueError:
+        return None
+
+
+@bp.route("/api/excel", methods=["POST"])
+@login_required
+def api_excel():
+    f = request.files.get("archivo")
+    if not f:
+        return jsonify({"accion": "error", "mensaje": "Falta el archivo."}), 400
+    lec = _leer(f.filename, f.read())
+    if "error" in lec:
+        return jsonify({"accion": "error", "archivo": f.filename, "mensaje": lec["error"]})
+    try:
+        res = procesar_excel(lec, contrato_sel=request.form.get("contrato_id"),
+                             fecha_archivo=_fecha_iso(request.form.get("fecha")),
+                             ruta=request.form.get("ruta"), solo_mas_nuevo=True, desde_zip=True)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        res = {"accion": "error", "archivo": f.filename, "mensaje": f"{f.filename}: error al guardar ({e})."}
+    return jsonify(res)
+
+
+def categoria_documento(ruta):
+    """Clasifica un documento del zip: primero por su nombre, luego por la carpeta más cercana."""
+    from .excel_parser import normalizar
+    from .models import CATEGORIAS_DOC
+    partes = [normalizar(p) for p in (ruta or "").split("/") if p]
+    if not partes:
+        return "otros"
+    for texto in [partes[-1]] + list(reversed(partes[:-1])):
+        texto = texto.replace(" ", "")
+        for clave, _, _, palabras in CATEGORIAS_DOC:
+            if clave in ("inicial", "otros") and texto == partes[-1].replace(" ", ""):
+                continue  # "detalle" o "inicial" en el nombre de archivo no basta
+            if any(p.replace(" ", "") in texto for p in palabras):
+                return clave
+    return "otros"
+
+
+@bp.route("/api/documento", methods=["POST"])
+@login_required
+def api_documento():
+    import hashlib
+    from .models import Documento
+    f = request.files.get("archivo")
+    ruta = request.form.get("ruta") or (f.filename if f else "")
+    eid = request.form.get("ep_id", type=int)
+    ep = db.session.get(EstadoPago, eid) if eid else None
+    if not f or not ep:
+        return jsonify({"accion": "error", "mensaje": f"{ruta}: no se pudo asociar a un estado de pago."})
+    datos = f.read()
+    sha = hashlib.sha256(datos).hexdigest()
+    if ep.documentos.filter_by(sha256=sha).first():
+        return jsonify({"accion": "omitido", "mensaje": f"{ruta}: ya estaba guardado."})
+    partes = ruta.split("/")
+    doc = Documento(estado_pago_id=ep.id, nombre=partes[-1], ruta=ruta,
+                    carpeta="/".join(partes[:-1]), categoria=categoria_documento(ruta), tamano=len(datos),
+                    sha256=sha, fecha_archivo=_fecha_iso(request.form.get("fecha")), datos=datos,
+                    subido_por_id=current_user.id)
+    db.session.add(doc)
+    db.session.commit()
+    return jsonify({"accion": "creado", "mensaje": f"{ruta}: guardado en EP {ep.contrato.codigo} {ep.periodo}."})
+
+
+@bp.route("/api/carpeta", methods=["POST"])
+@login_required
+def api_carpeta():
+    """Registra las carpetas del zip de un EP (incluidas las vacías) y re-analiza los EP cargados."""
+    datos = request.get_json(silent=True) or {}
+    ids = [int(i) for i in datos.get("ep_ids", []) if str(i).isdigit()]
+    for eid in ids:
+        ep = db.session.get(EstadoPago, eid)
+        if ep:
+            analizar(ep)
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@bp.route("/documentos/<int:did>")
+@login_required
+def documento(did):
+    from .models import Documento
+    d = db.get_or_404(Documento, did)
+    return send_file(io.BytesIO(d.datos or b""), download_name=d.nombre, as_attachment=False)
+
+
+@bp.route("/documentos/<int:did>/eliminar", methods=["POST"])
+@admin_required
+def documento_eliminar(did):
+    from .models import Documento
+    d = db.get_or_404(Documento, did)
+    eid = d.estado_pago_id
+    registrar("documento_eliminado", d.ruta or d.nombre)
+    db.session.delete(d)
+    db.session.flush()
+    analizar(db.session.get(EstadoPago, eid))
+    db.session.commit()
+    return redirect(url_for("estados.detalle", eid=eid))
 
 
 def _confirmar(carga, r):
@@ -255,7 +403,15 @@ def detalle(eid):
     orden = db.case((Alerta.severidad == "critica", 0), (Alerta.severidad == "advertencia", 1), else_=2)
     alertas = ep.alertas.order_by(Alerta.resuelta, orden, Alerta.id).all()
     items_con_alerta = {a.item for a in alertas if a.item and not a.resuelta}
+    from .models import Documento, CATEGORIAS_DOC
+    docs = (ep.documentos.with_entities(Documento.id, Documento.nombre, Documento.categoria, Documento.carpeta,
+                                        Documento.tamano).order_by(Documento.categoria, Documento.nombre).all())
+    presentes = {d.categoria for d in docs}
+    checklist = [(nombre, clave in presentes, requerido) for clave, nombre, requerido, _ in CATEGORIAS_DOC
+                 if requerido or clave in presentes]
+    nombres_cat = {c: n for c, n, _, _ in CATEGORIAS_DOC}
     return render_template("estados/detalle.html", ep=ep, anterior=anterior, siguiente=ep.siguiente(),
+                           docs=docs, checklist=checklist, nombres_cat=nombres_cat,
                            partidas=ep.partidas.all(), previas=previas, alertas=alertas,
                            items_con_alerta=items_con_alerta)
 
