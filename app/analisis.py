@@ -31,7 +31,13 @@ NOMBRES_ALERTA = {
     "sin_ep_anterior": "Sin EP anterior cargado",
     "documentacion_incompleta": "Documentación incompleta",
     "ritmo_contrato": "Saldo se agota antes del término",
+    "fisico_vs_financiero": "Avance físico ≠ financiero",
+    "cobro_sin_avance": "Cobro sin avance físico",
+    "cantidad_sobre_contrato": "Cantidad sobre lo contratado",
 }
+
+# Diferencia mínima entre % físico y % financiero para alertar (puntos porcentuales)
+UMBRAL_FISICO_PP = 5.0
 
 
 def _tol(valor, pesos=1.0, rel=0.0):
@@ -76,6 +82,7 @@ def analizar(ep: EstadoPago):
 
     acc = _Acumulador(ep)
     _validar_filas(acc, partidas)
+    _validar_fisico(acc, partidas)
     _validar_totales(acc, ep)
     _validar_caratula(acc, ep, resumen_filas)
     _validar_meta(acc, ep)
@@ -138,6 +145,46 @@ def _validar_filas(acc, partidas):
         acc.add("info", "sin_monto_contrato",
                 f"{len(sin_contrato)} partidas tienen avance ({fmt_money(total)} acumulado) pero monto contratado "
                 f"en cero: {items}{'…' if len(sin_contrato) > 12 else ''}.", None, 0, total)
+
+
+def fisico_financiero(partidas):
+    """Compara por partida el avance físico (cantidades) con el financiero (montos)."""
+    filas = []
+    for p in partidas:
+        if p.tipo_fila != "partida":
+            continue
+        pf = (p.cant_acumulada / p.cant_contrato * 100) if p.cant_contrato and p.cant_acumulada is not None else None
+        pm = (p.monto_acumulado / p.monto_contrato * 100) if p.monto_contrato and p.monto_acumulado is not None else None
+        valorizado = (p.cant_acumulada * p.precio_unitario) if p.cant_acumulada is not None and p.precio_unitario else None
+        dif_monto = (p.monto_acumulado - valorizado) if valorizado is not None and p.monto_acumulado is not None else None
+        if pf is None and pm is None:
+            continue
+        filas.append({"p": p, "pct_fisico": pf, "pct_financiero": pm,
+                      "brecha": (pm - pf) if pf is not None and pm is not None else None,
+                      "valorizado": valorizado, "dif_monto": dif_monto,
+                      "cobro_sin_avance": bool(p.cant_periodo is not None and abs(p.cant_periodo) < 1e-9
+                                               and (p.monto_periodo or 0) > 1 and p.cant_contrato)})
+    return filas
+
+
+def _validar_fisico(acc, partidas):
+    for f in fisico_financiero(partidas):
+        p, et = f["p"], _etiqueta(f["p"])
+        if f["cobro_sin_avance"]:
+            acc.add("advertencia", "cobro_sin_avance",
+                    f"{et}: se cobran {fmt_money(p.monto_periodo)} en el período pero la cantidad del período es 0.",
+                    p.item, 0, p.monto_periodo)
+        if p.cant_contrato and p.cant_acumulada and p.cant_acumulada > p.cant_contrato * 1.0001 + 1e-6:
+            acc.add("advertencia", "cantidad_sobre_contrato",
+                    f"{et}: cantidad acumulada {fmt_num(p.cant_acumulada, 3)} {p.unidad or ''} supera la contratada "
+                    f"({fmt_num(p.cant_contrato, 3)}).", p.item, p.cant_contrato, p.cant_acumulada)
+        b = f["brecha"]
+        if b is not None and abs(b) >= UMBRAL_FISICO_PP and abs(f["dif_monto"] or 0) > 1000:
+            lado = "financiero sobre el físico (se cobra más de lo ejecutado)" if b > 0 else "físico sobre el financiero"
+            acc.add("advertencia" if b > 0 else "info", "fisico_vs_financiero",
+                    f"{et}: avance físico {fmt_num(f['pct_fisico'], 1)}% vs financiero {fmt_num(f['pct_financiero'], 1)}% "
+                    f"({lado}). Cantidad acumulada × P.U. = {fmt_money(f['valorizado'])}, monto acumulado "
+                    f"{fmt_money(p.monto_acumulado)}.", p.item, f["valorizado"], p.monto_acumulado)
 
 
 def _validar_totales(acc, ep):

@@ -26,3 +26,14 @@ def test_edp_reales(app, admin):
         # Gastos Reembolsables: acumulado sep 8.280.000 vs anterior oct 6.840.000
         assert "acumulado_no_calza" in oct_tipos and "caratula_no_calza" in oct_tipos
         assert not eps[2].alertas.filter_by(severidad="critica").count()
+
+
+def test_fisico_financiero(app, admin):
+    data = {"contrato_id": "auto", "archivos": [(io.BytesIO(open(f, "rb").read()), os.path.basename(f)) for f in ARCHIVOS]}
+    admin.post("/estados/subir", data, content_type="multipart/form-data", follow_redirects=True)
+    with app.app_context():
+        ep = EstadoPago.query.order_by(EstadoPago.mes).first()
+        eid = ep.id
+        assert ep.alertas.filter_by(tipo="cantidad_sobre_contrato").count() == 1
+    html = admin.get(f"/estados/{eid}").get_data(as_text=True)
+    assert "Avance físico vs financiero" in html

@@ -86,3 +86,10 @@ tr.fila-alerta td { background: #fff7ed; }
 .zona-drop { border: 2px dashed #c7d2e3 !important; border-radius: var(--radius); background: #fafbfe; transition: background .15s; }
 .zona-drop:hover, .zona-drop.bg-light { background: #eef4fd !important; }
 @media (max-width: 767px) { .ocultar-movil { display: none !important; } }
+
+/* Físico vs financiero */
+.ff-barra{height:5px;background:var(--bs-secondary-bg);border-radius:4px;margin:2px 0;overflow:hidden}
+.ff-barra span{display:block;height:100%;border-radius:4px}
+.ff-fis{background:#257de0}.ff-fin{background:#f47230}
+.leyenda-ff{font-weight:400;font-size:.7rem;color:var(--bs-secondary-color);margin-left:.35rem}
+.leyenda-ff i{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 2px 0 4px}

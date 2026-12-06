@@ -425,7 +425,7 @@ def detalle(eid):
                            plazo_estado=plazos.get(ep.estado),
                            docs=docs, checklist=checklist, nombres_cat=nombres_cat,
                            partidas=ep.partidas.all(), previas=previas, alertas=alertas,
-                           items_con_alerta=items_con_alerta)
+                           items_con_alerta=items_con_alerta, ff=_fisico(ep))
 
 
 @bp.route("/estados/<int:eid>/editar", methods=["POST"])
@@ -462,6 +462,18 @@ def cambiar_estado(ep, nuevo, comentario=""):
                                    usuario_id=current_user.id))
     ep.estado, ep.fecha_estado = nuevo, ahora()
     registrar("ep_estado", f"{ep.contrato.codigo} {ep.periodo}: {nuevo}" + (f" ({comentario})" if comentario else ""))
+
+
+def _fisico(ep):
+    from .analisis import fisico_financiero, UMBRAL_FISICO_PP
+    filas = fisico_financiero(ep.partidas.all())
+    comparables = [f for f in filas if f["brecha"] is not None]
+    comparables.sort(key=lambda f: -abs(f["brecha"]))
+    val = sum(f["valorizado"] or 0 for f in comparables)
+    fin = sum(f["p"].monto_acumulado or 0 for f in comparables)
+    return {"filas": comparables, "umbral": UMBRAL_FISICO_PP, "valorizado": val, "financiero": fin,
+            "con_brecha": sum(1 for f in comparables if abs(f["brecha"]) >= UMBRAL_FISICO_PP),
+            "sin_cantidades": len(filas) - len(comparables)}
 
 
 def transiciones_permitidas(ep):

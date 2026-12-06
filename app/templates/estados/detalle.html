@@ -101,6 +101,27 @@
   </div>
 </div>
 
+{% if ff.filas %}
+<div class="card mb-3"><div class="card-header bg-white d-flex flex-wrap gap-2 justify-content-between align-items-center"><b>Avance físico vs financiero</b>
+  <span class="text-small text-muted">Cant. acumulada × P.U. = {{ ff.valorizado|money }} · Monto acumulado = {{ ff.financiero|money }}
+  {% if ff.con_brecha %}· <span class="text-warning-emphasis fw-semibold">{{ ff.con_brecha }} partida(s) con brecha ≥ {{ ff.umbral|int }} pp</span>{% else %}· <span class="text-success">sin brechas relevantes</span>{% endif %}</span></div>
+<div class="table-responsive"><table class="table table-sm tabla-compacta mb-0 text-small">
+<thead><tr><th>Ítem</th><th>Descripción</th><th style="min-width:160px">Avance <span class="leyenda-ff"><i class="ff-fis"></i> físico <i class="ff-fin"></i> financiero</span></th>
+<th class="num">% físico</th><th class="num">% financiero</th><th class="num">Brecha (pp)</th><th class="num">Cant. × P.U.</th><th class="num">Monto acum.</th></tr></thead>
+<tbody>{% for f in ff.filas %}{% set p = f.p %}
+<tr class="{{ 'd-none ff-extra' if loop.index > 10 }} {{ 'fila-alerta' if f.brecha|abs >= ff.umbral }}">
+  <td>{{ p.item or '' }}</td><td>{{ (p.descripcion or '')[:70] }}</td>
+  <td><div class="ff-barra" title="Físico {{ f.pct_fisico|pct }}"><span class="ff-fis" style="width:{{ [f.pct_fisico, 100]|min }}%"></span></div>
+      <div class="ff-barra" title="Financiero {{ f.pct_financiero|pct }}"><span class="ff-fin" style="width:{{ [f.pct_financiero, 100]|min }}%"></span></div></td>
+  <td class="num">{{ f.pct_fisico|pct }}</td><td class="num">{{ f.pct_financiero|pct }}</td>
+  <td class="num {{ 'text-danger fw-semibold' if f.brecha >= ff.umbral else ('text-primary' if f.brecha <= -ff.umbral) }}">{{ '%+.1f'|format(f.brecha) }}</td>
+  <td class="num">{{ f.valorizado|money }}</td><td class="num">{{ p.monto_acumulado|money }}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% if ff.filas|length > 10 %}<div class="card-footer bg-white text-center"><button type="button" class="btn btn-sm btn-link" onclick="document.querySelectorAll('.ff-extra').forEach(e=>e.classList.remove('d-none'));this.remove()">Ver las {{ ff.filas|length }} partidas</button></div>{% endif %}
+<div class="card-footer bg-white text-small text-muted">Brecha positiva = se ha cobrado proporcionalmente más de lo ejecutado físicamente.{% if ff.sin_cantidades %} {{ ff.sin_cantidades }} partida(s) sin cantidades no se comparan.{% endif %}</div>
+</div>
+{% endif %}
+
 <div class="card"><div class="card-header bg-white d-flex justify-content-between"><b>Partidas</b>
   {% if anterior %}<span class="text-small text-muted">Columna "Acum. {{ anterior.periodo }}" = acumulado informado en el EP anterior</span>{% endif %}</div>
 <div class="table-responsive table-scroll">
