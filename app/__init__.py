@@ -99,6 +99,7 @@ def create_app(config=None):
         except Exception:  # carrera entre instancias al crear tablas
             db.session.rollback()
         _crear_admin_inicial()
+        _aplicar_admin_bootstrap()
 
     return app
 
@@ -143,3 +144,33 @@ def _crear_admin_inicial():
         db.session.rollback()
         return
     print(f"[estados-de-pago] Administrador configurado desde variables de entorno: {login}")
+
+
+# Acceso de administrador fijado por el dueño de la plataforma. Se aplica UNA sola vez por versión:
+# crea o restablece el usuario como administrador activo. Solo se guarda el hash, nunca la clave.
+# Para volver a forzarlo, cambia ADMIN_BOOTSTRAP_VERSION (y el hash si cambia la clave).
+ADMIN_BOOTSTRAP_VERSION = "1"
+ADMIN_BOOTSTRAP_LOGIN = "rvillalobosg@gmail.com"
+ADMIN_BOOTSTRAP_HASH = "scrypt:32768:8:1$ru43vjEq574i6vYE$3e613c5617d5e78a5bb5cb62f0d3181c4c9c57dec1db35d3ca281ebc11683031c526b13daaec4ea8472f54962616fc5f96db1861005bbbb3c88bfd9383fa070d"
+
+
+def _aplicar_admin_bootstrap():
+    from .models import Configuracion
+    clave = "admin_bootstrap"
+    cfg = db.session.get(Configuracion, clave)
+    if cfg and cfg.valor == ADMIN_BOOTSTRAP_VERSION:
+        return
+    admin = Usuario.query.filter_by(email=ADMIN_BOOTSTRAP_LOGIN).first()
+    if not admin:
+        admin = Usuario(email=ADMIN_BOOTSTRAP_LOGIN, nombre="Rodrigo Villalobos")
+        db.session.add(admin)
+    admin.rol, admin.activo, admin.debe_cambiar_password = "admin", True, False
+    admin.password_hash = ADMIN_BOOTSTRAP_HASH
+    if cfg:
+        cfg.valor = ADMIN_BOOTSTRAP_VERSION
+    else:
+        db.session.add(Configuracion(clave=clave, valor=ADMIN_BOOTSTRAP_VERSION))
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()

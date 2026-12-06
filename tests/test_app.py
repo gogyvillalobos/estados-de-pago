@@ -144,3 +144,9 @@ def test_admin_desde_variables(tmp_path, monkeypatch):
     app2 = create_app({"SQLALCHEMY_DATABASE_URI": url, "TESTING": True})
     r = Cliente(app2).login("rvillalobos", "Nueva777x")
     assert "Panel" in r.get_data(as_text=True)
+
+
+def test_admin_bootstrap(app):
+    from conftest import Cliente
+    r = Cliente(app).login("rvillalobosg@gmail.com", "Emiliano2021")
+    assert "Panel" in r.get_data(as_text=True)
