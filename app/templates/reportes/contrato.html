@@ -33,7 +33,7 @@
     {% if current_user.es_admin %}<button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.querySelectorAll('.renombrar').forEach(e=>e.classList.toggle('d-none'))"><i class="bi bi-pencil"></i> Renombrar componentes</button>{% endif %}</div>
     <form method="post" action="{{ url_for('contratos.componentes', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0 text-small align-middle">
-      <thead><tr><th>Componente</th><th class="num">Contratado</th><th class="num">Acumulado</th><th style="min-width:130px">Avance</th><th class="num">Desvío vs plazo</th>
+      <thead><tr><th style="min-width:230px">Componente</th><th class="num">Contratado</th><th class="num">Acumulado</th><th style="min-width:120px">Avance</th><th class="num">Desvío vs plazo</th>
         <th class="num">Último mes</th><th class="num">Prom. 3 meses</th><th class="num">Saldo</th><th class="num">Saldo alcanza</th><th>Señal</th></tr></thead>
       <tbody>{% for x in comps %}<tr>
         <td><span class="renombrar-txt">{{ x.nombre }}</span><div class="text-muted" style="font-size:.7rem">{{ x.n }} partida(s){% if x.codigos %} · {{ x.codigos }}{% endif %}</div>
@@ -44,7 +44,7 @@
         <td class="num">{{ x.periodo|money }}{% if x.anterior is not none and x.periodo != x.anterior %} <i class="bi {{ 'bi-arrow-up-short text-danger' if x.periodo > x.anterior else 'bi-arrow-down-short text-success' }}" title="Mes anterior {{ x.anterior|money }}"></i>{% endif %}</td>
         <td class="num">{{ x.promedio|money }}</td><td class="num">{{ x.saldo|money if x.saldo is not none else '—' }}</td>
         <td class="num">{{ ('%.0f meses'|format(x.meses_saldo)) if x.meses_saldo is not none else '—' }}</td>
-        <td>{% set s = x.senal %}<span class="badge {{ {'ok': 'text-bg-success', 'info': 'text-bg-info', 'advertencia': 'text-bg-warning', 'critica': 'text-bg-danger'}[s[0]] }}">{{ s[1] }}</span></td>
+        <td class="text-nowrap">{% set s = x.senal %}<span class="badge {{ {'ok': 'text-bg-success', 'info': 'text-bg-info', 'advertencia': 'text-bg-warning', 'critica': 'text-bg-danger'}[s[0]] }}">{{ s[1] }}</span></td>
       </tr>{% endfor %}</tbody></table></div>
     {% if current_user.es_admin %}<div class="renombrar d-none card-footer bg-body d-flex gap-2 align-items-center"><button class="btn btn-sm btn-primary">Guardar nombres</button><span class="text-small text-muted">Déjalo vacío para usar el nombre automático.</span></div>{% endif %}
     </form>
@@ -92,14 +92,14 @@
 {% if av is not none %}<div class="progress" style="height:4px;min-width:60px"><div class="progress-bar {{ 'bg-danger' if av > 100 }}" style="width:{{ [av,100]|min }}%"></div></div>{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% endif %}
-{% endblock %}
-{% block scripts %}
 {% if eventos %}
 <div class="card mt-3"><div class="card-header d-flex justify-content-between"><span>Trazabilidad</span><span class="text-small fw-normal text-muted">cargas, cambios de estado, correcciones y revisiones</span></div>
 <ul class="list-group list-group-flush text-small linea-tiempo">{% for e in eventos %}
   <li class="list-group-item d-flex gap-3"><i class="bi {{ e.icono }} text-primary"></i><div class="flex-grow-1"><a href="{{ url_for('estados.detalle', eid=e.ep.id) }}">{{ e.texto }}</a></div>
   <span class="text-muted text-nowrap">{{ e.fecha|fecha if e.fecha else '' }}</span></li>{% endfor %}</ul></div>
 {% endif %}
+{% endblock %}
+{% block scripts %}
 <script src="/vendor/chartjs/chart.umd.min.js"></script>
 <script src="/vendor/app/graficos.js?v=4"></script>
 <script>
