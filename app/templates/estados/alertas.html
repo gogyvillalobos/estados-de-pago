@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="h4 mb-3">Alertas</h1>
+<h1 class="titulo-pagina mb-3">Alertas</h1>
 <form class="row g-2 mb-3">
   <div class="col-auto"><select name="ver" class="form-select form-select-sm">
     {% for v, t in [('abiertas','Abiertas'),('resueltas','Resueltas'),('todas','Todas')] %}<option value="{{ v }}" {% if f_ver == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
   <div class="col-auto"><select name="severidad" class="form-select form-select-sm"><option value="">Todas las severidades</option>
     {% for v, t in [('critica','Críticas'),('advertencia','Advertencias'),('info','Informativas')] %}<option value="{{ v }}" {% if f_sev == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><select name="tipo" class="form-select form-select-sm"><option value="">Todos los tipos</option>
+    {% for k, v in nombres_alerta.items() %}<option value="{{ k }}" {% if f_tipo == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-auto"><select name="contrato" class="form-select form-select-sm"><option value="">Todos los contratos</option>
     {% for c in contratos %}<option value="{{ c.id }}" {% if f_contrato == c.id %}selected{% endif %}>{{ c.codigo }}</option>{% endfor %}</select></div>
   <div class="col-auto"><button class="btn btn-sm btn-outline-secondary">Filtrar</button></div>

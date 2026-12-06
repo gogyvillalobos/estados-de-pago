@@ -1,55 +1,77 @@
 {% extends "base.html" %}
 {% from "_macros.html" import conteo_alertas %}
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-start mb-3 gap-2">
-  <div><h1 class="h4 mb-0">{{ c.codigo }} · {{ c.nombre }}</h1>
-    <div class="text-muted text-small">{{ [c.mandante, ('Contratista: ' ~ c.contratista) if c.contratista else None]|select|join(' · ') }}{% if c.fecha_inicio %} · {{ c.fecha_inicio.strftime('%d-%m-%Y') }} a {{ c.fecha_termino.strftime('%d-%m-%Y') if c.fecha_termino else '—' }}{% endif %}</div></div>
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-3 gap-2">
+  <div><div class="subtitulo"><a href="{{ url_for('contratos.lista') }}">Contratos</a> / {{ c.codigo }}</div>
+    <h1 class="titulo-pagina">{{ c.nombre }}</h1>
+    <div class="subtitulo">{{ [c.mandante, ('Contratista: ' ~ c.contratista) if c.contratista else None]|select|join(' · ') }}{% if c.fecha_inicio %} · {{ c.fecha_inicio.strftime('%d-%m-%Y') }} a {{ c.fecha_termino.strftime('%d-%m-%Y') if c.fecha_termino else '—' }}{% endif %}</div></div>
   <div class="d-flex gap-2">
-    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_contrato', cid=c.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar reporte</a>
-    {% if current_user.es_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('contratos.editar', cid=c.id) }}">Editar contrato</a>{% endif %}
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_contrato', cid=c.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
+    {% if current_user.es_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('contratos.editar', cid=c.id) }}"><i class="bi bi-pencil"></i> Editar</a>{% endif %}
   </div>
 </div>
 {% set ult = filas[-1] if filas else None %}
 <div class="row g-3 mb-3">
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Monto contrato</div><div class="valor">{{ base|money }}</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Acumulado a la fecha</div><div class="valor">{{ ult.ep.monto_acumulado|money if ult else '—' }}</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Avance financiero</div><div class="valor">{{ ult.avance|pct if ult else '—' }}</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Saldo por cobrar</div><div class="valor">{{ (base - ult.ep.monto_acumulado)|money if ult and base else '—' }}</div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono"><i class="bi bi-briefcase"></i></div><div><div class="etiqueta">Monto contrato</div><div class="valor">{{ base|money }}</div></div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono violeta"><i class="bi bi-graph-up"></i></div><div><div class="etiqueta">Acumulado</div><div class="valor">{{ ult.ep.monto_acumulado|money if ult else '—' }}</div><div class="nota">Saldo {{ (base - ult.ep.monto_acumulado)|money if ult and base else '—' }}</div></div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono verde"><i class="bi bi-speedometer2"></i></div><div><div class="etiqueta">Avance financiero</div><div class="valor">{{ ult.avance|pct if ult else '—' }}</div>
+    <div class="nota">{% if ind and ind.plazo is not none %}Plazo transcurrido {{ ind.plazo|pct }}{% else %}Define fechas del contrato para ver el plazo{% endif %}</div></div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono ambar"><i class="bi bi-hourglass-split"></i></div><div><div class="etiqueta">Saldo alcanza hasta</div>
+    <div class="valor">{% if ind and ind.agota %}{{ MESES[ind.agota[1]-1][:3] }} {{ ind.agota[0] }}{% else %}—{% endif %}</div><div class="nota">Promedio {{ ind.promedio|money if ind else '—' }}/mes</div></div></div></div></div>
 </div>
-<div class="card mb-3"><div class="card-header bg-white"><b>Evolución</b></div><div class="card-body"><canvas id="graf" height="90"></canvas></div></div>
-<div class="card mb-3"><div class="card-header bg-white"><b>Estados de pago</b></div><div class="table-responsive">
-<table class="table table-hover table-sm mb-0 align-middle">
-<thead><tr><th>Período</th><th>N°</th><th>Estado</th><th class="num">Acum. anterior</th><th class="num">Período</th><th class="num">Acumulado</th><th class="num">% Avance</th><th class="num">Reajuste</th><th class="num">Neto a pagar</th><th class="num">Total a facturar</th><th>Alertas</th></tr></thead>
-<tbody>{% for f in filas %}<tr><td><a href="{{ url_for('estados.detalle', eid=f.ep.id) }}">{{ f.ep.periodo }}</a></td><td>{{ f.ep.numero or '' }}</td><td>{{ badge_estado(f.ep.estado) }}</td>
-<td class="num">{{ f.ep.monto_anterior|money }}</td><td class="num">{{ f.ep.monto_periodo|money }}</td><td class="num">{{ f.ep.monto_acumulado|money }}</td>
-<td class="num">{{ f.avance|pct }}</td><td class="num">{{ f.reajuste|money }}</td><td class="num">{{ f.neto|money }}</td><td class="num">{{ f.facturar|money }}</td><td>{{ conteo_alertas(f.alertas) }}</td></tr>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Acumulado vs monto del contrato</span><span class="ayuda-grafico fw-normal">clic en un punto para abrir el EP</span></div>
+    <div class="card-body"><div class="grafico alto-1"><canvas id="gAcum"></canvas></div></div></div></div>
+  <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Monto del período</span><span class="ayuda-grafico fw-normal">clic en una barra para abrir el EP</span></div>
+    <div class="card-body"><div class="grafico alto-1"><canvas id="gPeriodo"></canvas></div></div></div></div>
+  {% if grafico.top %}<div class="col-12"><div class="card"><div class="card-header d-flex justify-content-between"><span>Partidas con mayor acumulado</span><span class="ayuda-grafico fw-normal">clic para ver la partida mes a mes</span></div>
+    <div class="card-body"><div class="grafico alto-2"><canvas id="gTop"></canvas></div></div></div></div>{% endif %}
+</div>
+
+<div class="card mb-3"><div class="card-header">Estados de pago</div><div class="table-responsive">
+<table class="table table-hover table-sm align-middle">
+<thead><tr><th>Período</th><th>N°</th><th class="ocultar-movil">Estado</th><th class="num ocultar-movil">Acum. anterior</th><th class="num">Período</th><th class="num">Acumulado</th><th class="num">% Avance</th><th class="num ocultar-movil">Reajuste</th><th class="num ocultar-movil">Neto a pagar</th><th class="num ocultar-movil">Total a facturar</th><th>Alertas</th></tr></thead>
+<tbody>{% for f in filas|reverse %}<tr><td><a href="{{ url_for('estados.detalle', eid=f.ep.id) }}">{{ f.ep.periodo }}</a></td><td>{{ f.ep.numero or '' }}</td><td class="ocultar-movil">{{ badge_estado(f.ep.estado) }}</td>
+<td class="num ocultar-movil">{{ f.ep.monto_anterior|money }}</td><td class="num">{{ f.ep.monto_periodo|money }}</td><td class="num">{{ f.ep.monto_acumulado|money }}</td>
+<td class="num">{{ f.avance|pct }}</td><td class="num ocultar-movil">{{ f.reajuste|money }}</td><td class="num ocultar-movil">{{ f.neto|money }}</td><td class="num ocultar-movil">{{ f.facturar|money }}</td><td>{{ conteo_alertas(f.alertas) }}</td></tr>
 {% else %}<tr><td colspan="11" class="text-center text-muted py-4">Sin estados de pago.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% if columnas %}
-<div class="card"><div class="card-header bg-white"><b>Monto del período por partida</b></div><div class="table-responsive table-scroll">
-<table class="table table-sm tabla-compacta mb-0 text-small">
+<div class="card"><div class="card-header d-flex flex-wrap justify-content-between gap-2"><span>Monto del período por partida</span>
+  <input id="filtroPartida" class="form-control form-control-sm" style="max-width:260px" placeholder="Filtrar partidas…"></div>
+<div class="table-responsive table-scroll"><table class="table table-sm tabla-compacta text-small" id="tablaPartidas">
 <thead><tr><th>Ítem</th><th>Descripción</th><th class="num">Contrato</th>{% for e in columnas %}<th class="num">{{ MESES[e.mes-1][:3] }} {{ e.anio }}</th>{% endfor %}<th class="num">Acumulado</th><th class="num">% Avance</th></tr></thead>
 <tbody>{% for p in partidas %}{% set av = (p.acumulado or 0) / p.contrato * 100 if p.contrato else none %}
 <tr><td>{{ p.item or '' }}</td><td>{{ (p.descripcion or '')[:45] }}</td><td class="num">{{ p.contrato|money }}</td>
 {% for e in columnas %}<td class="num">{{ p.meses.get(e.id)|money if p.meses.get(e.id) else '' }}</td>{% endfor %}
-<td class="num">{{ p.acumulado|money }}</td><td class="num {{ 'text-danger fw-bold' if av and av > 100 }}">{{ av|pct if av is not none else '' }}</td></tr>{% endfor %}</tbody>
+<td class="num">{{ p.acumulado|money }}</td><td class="num"><span class="{{ 'text-danger fw-bold' if av and av > 100 }}">{{ av|pct if av is not none else '' }}</span>
+{% if av is not none %}<div class="progress" style="height:4px;min-width:60px"><div class="progress-bar {{ 'bg-danger' if av > 100 }}" style="width:{{ [av,100]|min }}%"></div></div>{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/vendor/app/graficos.js?v=2"></script>
 <script>
 const g = {{ grafico|tojson }};
-const fmt = v => '$' + Math.round(v).toLocaleString('es-CL');
-const ds = [
-  { type: 'bar', label: 'Monto del período (eje derecho)', data: g.periodo, backgroundColor: '#93c5fd', yAxisID: 'y1', borderRadius: 3, order: 2, maxBarThickness: 60 },
-  { type: 'line', label: 'Acumulado', data: g.acumulado, borderColor: '#1f3a5f', backgroundColor: '#1f3a5f', tension: .2, yAxisID: 'y', order: 0, borderWidth: 3 },
-];
-if (g.base) ds.push({ type: 'line', label: 'Monto contrato', data: g.labels.map(() => g.base), borderColor: '#dc2626', borderDash: [6, 4], pointRadius: 0, yAxisID: 'y', order: 1 });
-new Chart(document.getElementById('graf'), { data: { labels: g.labels, datasets: ds },
-  options: { responsive: true, interaction: { mode: 'index', intersect: false },
-    plugins: { tooltip: { callbacks: { label: c => c.dataset.label + ': ' + fmt(c.parsed.y) } } },
-    scales: { y: { position: 'left', beginAtZero: true, ticks: { callback: v => (v/1e6).toLocaleString('es-CL') + 'M' } },
-              y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => (v/1e6).toLocaleString('es-CL') + 'M' } } } } });
+const abrir = (el) => { const id = g.ids[el.index]; if (id) location.href = '/estados/' + id; };
+const ds = [{ label: 'Acumulado', data: g.acumulado, borderColor: SERIES[0], backgroundColor: SERIES[0], fill: { target: 'origin', above: 'rgba(37,125,224,.08)' } }];
+if (g.base) ds.push({ label: 'Monto contrato', data: g.labels.map(() => g.base), borderColor: SERIES[7], borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 0, backgroundColor: SERIES[7] });
+new Chart(document.getElementById('gAcum'), { type: 'line', data: { labels: g.labels, datasets: ds },
+  options: { ...clicable(abrir), interaction: { mode: 'index', intersect: false },
+    plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtPesos(c.raw)}`, footer: it => g.base ? 'Avance: ' + fmtPct(it[0].raw / g.base * 100) : '' } } },
+    scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+new Chart(document.getElementById('gPeriodo'), { type: 'bar', data: { labels: g.labels, datasets: [{ label: 'Monto del período', data: g.periodo, backgroundColor: SERIES[0] }] },
+  options: { ...clicable(abrir), plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw), footer: it => (g.alertas[it[0].dataIndex] || 0) + ' alertas abiertas' } } },
+    scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+if (g.top && g.top.length) new Chart(document.getElementById('gTop'), { type: 'bar',
+  data: { labels: g.top.map(t => t.label), datasets: [{ label: 'Acumulado', data: g.top.map(t => t.acumulado), backgroundColor: SERIES[0] }] },
+  options: { indexAxis: 'y', interaction: { mode: 'nearest', axis: 'y', intersect: false },
+    ...clicable(el => { const t = g.top[el.index]; location.href = '/buscar?contrato={{ c.id }}&q=' + encodeURIComponent(t.item); }),
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => 'Acumulado: ' + fmtPesos(c.raw), footer: it => { const t = g.top[it[0].dataIndex]; return t.contrato ? 'Contratado: ' + fmtPesos(t.contrato) + ' (' + fmtPct(t.acumulado / t.contrato * 100) + ')' : 'Sin monto contratado'; } } } },
+    scales: { x: { ticks: { callback: fmtM } }, y: { grid: { display: false } } } } });
+const f = document.getElementById('filtroPartida');
+if (f) f.oninput = () => { const q = f.value.toLowerCase(); document.querySelectorAll('#tablaPartidas tbody tr').forEach(tr => tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none'); };
 </script>
 {% endblock %}

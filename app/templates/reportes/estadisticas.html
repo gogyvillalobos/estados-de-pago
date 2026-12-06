@@ -1,56 +1,67 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="h4 mb-3">Estadísticas</h1>
-<div class="card mb-3"><div class="card-header bg-white"><b>Ritmo de los contratos</b> <span class="text-small text-muted">promedio de los últimos 6 EP</span></div>
+<div class="mb-3"><h1 class="titulo-pagina">Estadísticas</h1><div class="subtitulo">Ritmo de gasto, proyección y composición de cada contrato</div></div>
+<div class="card mb-3"><div class="card-header">Ritmo de los contratos <span class="text-small text-muted fw-normal">· promedio de los últimos 6 EP</span></div>
 <div class="table-responsive"><table class="table table-sm table-hover mb-0 align-middle text-small">
-<thead><tr><th>Contrato</th><th>Último EP</th><th class="num">Valor vigente</th><th class="num">Acumulado</th><th class="num">Avance financiero</th><th class="num">Plazo transcurrido</th>
-<th class="num">Promedio mensual</th><th class="num">Proyección al término</th><th class="num">Saldo</th><th>Saldo alcanza hasta</th><th class="num">Reajustes acum.</th></tr></thead>
+<thead><tr><th>Contrato</th><th>Último EP</th><th class="num ocultar-movil">Valor vigente</th><th class="num">Acumulado</th><th class="num">Avance financiero</th><th class="num">Plazo transcurrido</th>
+<th class="num">Promedio mensual</th><th class="num">Proyección al término</th><th class="num">Saldo</th><th>Saldo alcanza hasta</th><th class="num ocultar-movil">Reajustes acum.</th></tr></thead>
 <tbody>{% for i in indicadores %}
 {% set desfase = (i.avance - i.plazo) if i.avance is not none and i.plazo is not none else none %}
 <tr><td><a href="?contrato={{ i.contrato.id }}">{{ i.contrato.codigo }}</a></td><td><a href="{{ url_for('estados.detalle', eid=i.ultimo.id) }}">{{ i.ultimo.periodo }}</a></td>
-<td class="num">{{ i.vigente|money }}</td><td class="num">{{ i.acumulado|money }}</td><td class="num">{{ i.avance|pct }}</td>
+<td class="num ocultar-movil">{{ i.vigente|money }}</td><td class="num">{{ i.acumulado|money }}</td><td class="num">{{ i.avance|pct }}</td>
 <td class="num">{{ i.plazo|pct }}{% if desfase is not none %} <span class="badge {{ 'text-bg-warning' if desfase > 10 else ('text-bg-info' if desfase < -10 else 'text-bg-light') }}">{{ '+' if desfase > 0 }}{{ desfase|num(1) }} pp</span>{% endif %}</td>
 <td class="num">{{ i.promedio|money }}</td>
 <td class="num {{ 'text-danger fw-bold' if i.proyeccion and i.vigente and i.proyeccion > i.vigente }}">{{ i.proyeccion|money if i.proyeccion is not none else '—' }}</td>
 <td class="num">{{ i.saldo|money }}</td>
 <td>{% if i.agota %}{{ MESES[i.agota[1]-1] }} {{ i.agota[0] }} <span class="text-muted">({{ i.agota[2]|num(1) }} meses)</span>{% else %}—{% endif %}
   {% if i.agota and i.contrato.fecha_termino and (i.agota[0], i.agota[1]) < (i.contrato.fecha_termino.year, i.contrato.fecha_termino.month) %}<span class="badge text-bg-danger">antes del término</span>{% endif %}</td>
-<td class="num">{{ i.reajustes|money }}</td></tr>
+<td class="num ocultar-movil">{{ i.reajustes|money }}</td></tr>
 {% else %}<tr><td colspan="11" class="text-center text-muted py-4">Sin datos.</td></tr>{% endfor %}</tbody>
 </table></div>
-<div class="card-footer bg-white text-small text-muted">Desfase = avance financiero − plazo transcurrido (en puntos porcentuales). Proyección = acumulado + promedio mensual × meses que quedan hasta el término.</div></div>
+<div class="card-footer bg-transparent text-small text-muted">Desfase = avance financiero − plazo transcurrido (en puntos porcentuales). Proyección = acumulado + promedio mensual × meses que quedan hasta el término.</div></div>
 
 {% if sel and graf %}
-<div class="d-flex align-items-center gap-2 mb-2"><h2 class="h6 mb-0">Contrato</h2>
+<div class="d-flex align-items-center gap-2 mb-2"><h2 class="h6 mb-0 text-nowrap">Contrato</h2>
   <form><select name="contrato" class="form-select form-select-sm" onchange="this.form.submit()">{% for c in contratos %}<option value="{{ c.id }}" {% if c.id == sel.id %}selected{% endif %}>{{ c.codigo }} · {{ c.nombre[:50] }}</option>{% endfor %}</select></form></div>
 <div class="row g-3 mb-3">
-  <div class="col-lg-6"><div class="card h-100"><div class="card-header bg-white"><b>Avance financiero vs plazo</b></div><div class="card-body"><canvas id="g1" height="160"></canvas></div></div></div>
-  <div class="col-lg-6"><div class="card h-100"><div class="card-header bg-white"><b>Monto del período y reajuste</b></div><div class="card-body"><canvas id="g2" height="160"></canvas></div></div></div>
-  <div class="col-lg-7"><div class="card h-100"><div class="card-header bg-white"><b>Partidas con mayor acumulado</b></div><div class="card-body"><canvas id="g3" height="210"></canvas></div></div></div>
-  <div class="col-lg-5"><div class="card h-100"><div class="card-header bg-white"><b>Alertas abiertas por tipo</b> <span class="text-small text-muted">(todos los contratos)</span></div><div class="card-body"><canvas id="g4" height="260"></canvas></div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Avance financiero vs plazo transcurrido</div><div class="card-body"><div class="grafico alto-1"><canvas id="g1"></canvas></div></div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Monto del período y reajuste</span><span class="ayuda-grafico fw-normal">clic para abrir el EP</span></div><div class="card-body"><div class="grafico alto-1"><canvas id="g2"></canvas></div></div></div></div>
+  <div class="col-lg-7"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Partidas con mayor acumulado</span><span class="ayuda-grafico fw-normal">clic para ver la partida</span></div><div class="card-body"><div class="grafico alto-3"><canvas id="g3"></canvas></div></div></div></div>
+  <div class="col-lg-5"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Alertas abiertas por tipo</span><span class="ayuda-grafico fw-normal">clic para verlas</span></div><div class="card-body"><div class="grafico alto-3"><canvas id="g4"></canvas></div></div></div></div>
 </div>
 {% endif %}
 {% endblock %}
 {% block scripts %}
 {% if graf %}
 <script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/vendor/app/graficos.js?v=2"></script>
 <script>
 const g = {{ graf|tojson }};
 const tipos = {{ tipos|tojson }};
 const NOMBRES = {{ nombres_alerta|tojson }};
-const M = v => (v/1e6).toLocaleString('es-CL') + 'M', P = v => '$' + Math.round(v).toLocaleString('es-CL');
+const abrir = el => { const id = g.ids[el.index]; if (id) location.href = '/estados/' + id; };
 new Chart(document.getElementById('g1'), { type: 'line', data: { labels: g.labels, datasets: [
-  { label: 'Avance financiero %', data: g.avance, borderColor: '#1f3a5f', backgroundColor: '#1f3a5f', tension: .2 },
-  { label: 'Plazo transcurrido %', data: g.plazo, borderColor: '#d97706', borderDash: [6, 4], pointRadius: 0 } ] },
-  options: { scales: { y: { min: 0, max: 100, ticks: { callback: v => v + '%' } } } } });
+  { label: 'Avance financiero', data: g.avance, borderColor: SERIES[0], backgroundColor: SERIES[0] },
+  { label: 'Plazo transcurrido', data: g.plazo, borderColor: SERIES[1], backgroundColor: SERIES[1], borderDash: [6, 4], pointRadius: 0 } ] },
+  options: { ...clicable(abrir), interaction: { mode: 'index', intersect: false },
+    plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtPct(c.raw)}`,
+      footer: it => (it.length > 1 && it[0].raw != null && it[1].raw != null) ? 'Desfase: ' + (it[0].raw - it[1].raw).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' pp' : '' } } },
+    scales: { y: { min: 0, max: 100, ticks: { callback: v => v + '%' } }, x: { grid: { display: false } } } } });
 new Chart(document.getElementById('g2'), { type: 'bar', data: { labels: g.labels, datasets: [
-  { label: 'Monto del período', data: g.periodo, backgroundColor: '#93c5fd', borderRadius: 3 },
-  { label: 'Reajuste', data: g.reajuste, backgroundColor: '#d97706', borderRadius: 3 } ] },
-  options: { plugins: { tooltip: { callbacks: { label: c => c.dataset.label + ': ' + P(c.parsed.y) } } }, scales: { y: { ticks: { callback: M } } } } });
-new Chart(document.getElementById('g3'), { type: 'bar', data: { labels: g.top_labels, datasets: [{ label: 'Acumulado', data: g.top_valores, backgroundColor: '#2563eb', borderRadius: 3 }] },
-  options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => P(c.parsed.x) } } }, scales: { x: { ticks: { callback: M } } } } });
-new Chart(document.getElementById('g4'), { type: 'bar', data: { labels: tipos.map(t => NOMBRES[t[0]] || t[0]), datasets: [{ data: tipos.map(t => t[1]), backgroundColor: '#dc2626', borderRadius: 3 }] },
-  options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
+  { label: 'Monto del período', data: g.periodo, backgroundColor: SERIES[0] },
+  { label: 'Reajuste', data: g.reajuste, backgroundColor: SERIES[1] } ] },
+  options: { ...clicable(abrir), interaction: { mode: 'index', intersect: false },
+    plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtPesos(c.raw)}` } } },
+    scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+new Chart(document.getElementById('g3'), { type: 'bar', data: { labels: g.top_labels, datasets: [{ label: 'Acumulado', data: g.top_valores, backgroundColor: SERIES[0] }] },
+  options: { indexAxis: 'y', interaction: { mode: 'nearest', axis: 'y', intersect: false },
+    ...clicable(el => location.href = '/buscar?contrato={{ sel.id }}&q=' + encodeURIComponent(g.top_labels[el.index].split(' ')[0])),
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw) } } },
+    scales: { x: { ticks: { callback: fmtM } }, y: { grid: { display: false } } } } });
+new Chart(document.getElementById('g4'), { type: 'bar', data: { labels: tipos.map(t => NOMBRES[t[0]] || t[0]), datasets: [{ label: 'Alertas', data: tipos.map(t => t[1]), backgroundColor: SERIES[0] }] },
+  options: { indexAxis: 'y', interaction: { mode: 'nearest', axis: 'y', intersect: false },
+    ...clicable(el => location.href = '/alertas?tipo=' + tipos[el.index][0]),
+    plugins: { legend: { display: false } }, scales: { x: { ticks: { precision: 0 } }, y: { grid: { display: false } } } } });
 </script>
 {% endif %}
 {% endblock %}

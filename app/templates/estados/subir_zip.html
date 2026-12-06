@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h4 mb-0">Subir estados de pago</h1>
+  <h1 class="titulo-pagina">Subir estados de pago</h1>
   <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.subir') }}">Formulario manual (un Excel, indicando mes y año)</a>
 </div>
 <div class="row g-3">
 <div class="col-lg-7">
   <div class="card mb-3"><div class="card-body">
-    <div id="zona" class="border border-2 border-dashed rounded p-4 text-center" style="border-style:dashed!important;cursor:pointer">
+    <div id="zona" class="zona-drop p-4 p-md-5 text-center" style="cursor:pointer">
       <i class="bi bi-file-earmark-zip" style="font-size:2rem;color:#1f3a5f"></i>
       <div class="mt-2"><b>Arrastra aquí los .zip de los estados de pago</b> o haz clic para elegirlos</div>
       <div class="text-muted text-small">También acepta Excel sueltos (.xlsx). Puedes subir todo el historial de una vez.</div>

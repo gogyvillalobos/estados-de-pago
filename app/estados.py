@@ -488,8 +488,11 @@ def alertas():
     sev = request.args.get("severidad")
     ver = request.args.get("ver", "abiertas")
     cid = request.args.get("contrato", type=int)
+    tipo = request.args.get("tipo")
     if sev:
         q = q.filter(Alerta.severidad == sev)
+    if tipo:
+        q = q.filter(Alerta.tipo == tipo)
     if ver == "abiertas":
         q = q.filter(Alerta.resuelta.is_(False))
     elif ver == "resueltas":
@@ -498,7 +501,7 @@ def alertas():
         q = q.filter(EstadoPago.contrato_id == cid)
     orden = db.case((Alerta.severidad == "critica", 0), (Alerta.severidad == "advertencia", 1), else_=2)
     lista = q.order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc(), orden, Alerta.id).limit(1000).all()
-    return render_template("estados/alertas.html", alertas=lista, f_sev=sev, f_ver=ver, f_contrato=cid,
+    return render_template("estados/alertas.html", alertas=lista, f_sev=sev, f_ver=ver, f_contrato=cid, f_tipo=tipo,
                            contratos=Contrato.query.order_by(Contrato.codigo).all())
 
 

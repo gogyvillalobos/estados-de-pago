@@ -72,12 +72,25 @@ def dashboard():
 
     series = []
     for i, c in enumerate([c for c in contratos_anio if c.id in matriz]):
-        series.append({"label": c.codigo, "color": PALETA[i % len(PALETA)],
-                       "data": [round(matriz[c.id][m].monto_periodo or 0) if m in matriz[c.id] else 0
-                                for m in range(1, 13)]})
+        base = c.monto_contrato
+        series.append({"label": c.codigo, "nombre": c.nombre, "slot": i,
+                       "data": [round(matriz[c.id][m].monto_periodo or 0) if m in matriz[c.id] else None
+                                for m in range(1, 13)],
+                       "ids": [matriz[c.id][m].id if m in matriz[c.id] else None for m in range(1, 13)],
+                       "avance": [round(matriz[c.id][m].monto_acumulado / base * 100, 1)
+                                  if m in matriz[c.id] and base else None for m in range(1, 13)]})
     total_anio = sum(ep.monto_periodo or 0 for d in matriz.values() for ep in d.values())
     abiertas = Alerta.query.filter_by(resuelta=False)
+    sev = dict(db.session.query(Alerta.severidad, db.func.count()).filter(Alerta.resuelta.is_(False))
+               .group_by(Alerta.severidad).all())
+    acumulado_total = 0
+    for c in contratos:
+        ult = c.estados.order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).first()
+        if ult and c.activo:
+            acumulado_total += ult.monto_acumulado or 0
     kpis = {
+        "sev": sev,
+        "acumulado": acumulado_total,
         "contratos": sum(1 for c in contratos if c.activo),
         "eps": len(ids),
         "monto_anio": total_anio,
@@ -124,9 +137,14 @@ def contrato(cid):
     grafico = {"labels": [f"{MESES[e.mes - 1][:3]} {e.anio}" for e in eps],
                "periodo": [round(e.monto_periodo or 0) for e in eps],
                "acumulado": [round(e.monto_acumulado or 0) for e in eps],
-               "base": round(base) if base else None}
+               "base": round(base) if base else None, "ids": [e.id for e in eps],
+               "alertas": [sum(f["alertas"].values()) for f in filas]}
+    top = sorted([p for p in partidas if p.get("acumulado")], key=lambda p: -(p["acumulado"] or 0))[:10]
+    grafico["top"] = [{"label": f"{p['item'] or ''} {(p['descripcion'] or '')[:32]}".strip(), "item": p["item"] or p["descripcion"],
+                       "acumulado": round(p["acumulado"]), "contrato": round(p["contrato"] or 0)} for p in top]
+    ind = indicadores_contrato(c, eps)
     return render_template("reportes/contrato.html", c=c, filas=filas, base=base, grafico=grafico,
-                           partidas=partidas, columnas=columnas)
+                           partidas=partidas, columnas=columnas, ind=ind)
 
 
 # ---------------- Exportaciones a Excel ----------------
@@ -378,7 +396,8 @@ def estadisticas():
                 "plazo": avance_plazo,
                 "periodo": [round(e.monto_periodo or 0) for e in eps],
                 "reajuste": [round(e.resumen.get("reajuste_ep") or 0) for e in eps],
-                "top_labels": [t[0] for t in top], "top_valores": [round(t[1]) for t in top]}
+                "top_labels": [t[0] for t in top], "top_valores": [round(t[1]) for t in top],
+                "ids": [e.id for e in eps]}
     tipos = Counter(t for (t,) in db.session.query(Alerta.tipo).filter(Alerta.resuelta.is_(False)).all())
     return render_template("reportes/estadisticas.html", indicadores=indicadores, contratos=contratos, sel=sel,
                            graf=graf, tipos=sorted(tipos.items(), key=lambda x: -x[1]))

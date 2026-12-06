@@ -4,10 +4,10 @@
 <div class="d-flex flex-wrap justify-content-between align-items-start mb-3 gap-2">
   <div>
     <div class="text-muted text-small"><a href="{{ url_for('reportes.contrato', cid=ep.contrato.id) }}">{{ ep.contrato.codigo }} · {{ ep.contrato.nombre }}</a></div>
-    <h1 class="h4 mb-0">EP N° {{ ep.numero or '—' }} · {{ ep.periodo }} {{ badge_estado(ep.estado) }}</h1>
+    <h1 class="titulo-pagina">EP N° {{ ep.numero or '—' }} · {{ ep.periodo }} {{ badge_estado(ep.estado) }}</h1>
     <div class="text-small text-muted">Archivo: {{ ep.archivo_nombre }} (hoja {{ ep.hoja }}) · cargado {{ ep.creado|fecha }}{% if ep.subido_por %} por {{ ep.subido_por.nombre }}{% endif %}</div>
   </div>
-  <div class="d-flex gap-2">
+  <div class="d-flex flex-wrap gap-2">
     {% if anterior %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.detalle', eid=anterior.id) }}"><i class="bi bi-chevron-left"></i> {{ anterior.periodo }}</a>{% endif %}
     {% if siguiente %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.detalle', eid=siguiente.id) }}">{{ siguiente.periodo }} <i class="bi bi-chevron-right"></i></a>{% endif %}
     <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_ep', eid=ep.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
@@ -16,11 +16,11 @@
 </div>
 
 <div class="row g-3 mb-3">
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Acumulado anterior</div><div class="valor">{{ ep.monto_anterior|money }}</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Monto del período</div><div class="valor">{{ ep.monto_periodo|money }}</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Acumulado a la fecha</div><div class="valor">{{ ep.monto_acumulado|money }}</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Avance financiero</div><div class="valor">{{ ep.avance|pct }}</div>
-    {% if ep.avance %}<div class="progress mt-1" style="height:6px"><div class="progress-bar" style="width:{{ [ep.avance,100]|min }}%"></div></div>{% endif %}</div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono"><i class="bi bi-clock-history"></i></div><div><div class="etiqueta">Acumulado anterior</div><div class="valor">{{ ep.monto_anterior|money }}</div></div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono verde"><i class="bi bi-cash-stack"></i></div><div><div class="etiqueta">Monto del período</div><div class="valor">{{ ep.monto_periodo|money }}</div></div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono violeta"><i class="bi bi-graph-up"></i></div><div><div class="etiqueta">Acumulado a la fecha</div><div class="valor">{{ ep.monto_acumulado|money }}</div></div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="card kpi h-100"><div class="card-body"><div class="icono ambar"><i class="bi bi-speedometer2"></i></div><div class="flex-grow-1"><div class="etiqueta">Avance financiero</div><div class="valor">{{ ep.avance|pct }}</div>
+    {% if ep.avance %}<div class="progress mt-1" style="height:6px"><div class="progress-bar" style="width:{{ [ep.avance,100]|min }}%"></div></div>{% endif %}</div></div></div></div>
 </div>
 
 <div class="row g-3 mb-3">

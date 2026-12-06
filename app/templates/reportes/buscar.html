@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="h4 mb-3">Buscar partidas y documentos</h1>
+<div class="mb-3"><h1 class="titulo-pagina">Buscador</h1><div class="subtitulo">Partidas e ítems de todos los EP, y documentos cargados</div></div>
 <form class="card mb-3"><div class="card-body row g-2 align-items-end">
   <div class="col-md-4"><label class="form-label text-small mb-0">Texto (ítem o descripción, nombre de documento)</label>
     <input name="q" class="form-control form-control-sm" value="{{ f.q }}" placeholder="Ej.: Ingeniero de contratos, 1.3B, gastos reembolsables, F30"></div>
@@ -20,9 +20,9 @@
   <div class="col-md-4"><div class="card kpi"><div class="card-body"><div class="etiqueta">Suma monto del período</div><div class="valor">{{ suma_periodo|money }}</div></div></div></div>
   <div class="col-md-4"><div class="card kpi"><div class="card-body"><div class="etiqueta">Documentos</div><div class="valor">{{ docs|length }}</div></div></div></div>
 </div>
-{% if serie|length > 1 %}<div class="card mb-3"><div class="card-body"><canvas id="graf" height="70"></canvas></div></div>{% endif %}
+{% if serie|length > 1 %}<div class="card mb-3"><div class="card-header">Monto del período de lo encontrado, por mes</div><div class="card-body"><div class="grafico alto-1"><canvas id="graf"></canvas></div></div></div>{% endif %}
 {% if docs %}
-<div class="card mb-3"><div class="card-header bg-white"><b>Documentos</b></div><ul class="list-group list-group-flush text-small">
+<div class="card mb-3"><div class="card-header">Documentos</div><ul class="list-group list-group-flush text-small">
 {% for d in docs %}<li class="list-group-item"><a href="{{ url_for('estados.documento', did=d.id) }}" target="_blank">{{ d.nombre }}</a> · <a href="{{ url_for('estados.detalle', eid=d[3].id) }}">{{ d[4].codigo }} {{ d[3].periodo }}</a></li>{% endfor %}
 </ul></div>
 {% endif %}
@@ -38,10 +38,14 @@
 {% block scripts %}
 {% if serie|length > 1 %}
 <script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/vendor/app/graficos.js?v=2"></script>
 <script>
 const s = {{ serie|tojson }};
-new Chart(document.getElementById('graf'), { type: 'bar', data: { labels: Object.keys(s), datasets: [{ label: 'Monto del período (resultado de la búsqueda)', data: Object.values(s), backgroundColor: '#2563eb', borderRadius: 3 }] },
-  options: { plugins: { tooltip: { callbacks: { label: c => '$' + Math.round(c.parsed.y).toLocaleString('es-CL') } } }, scales: { y: { ticks: { callback: v => (v/1e6).toLocaleString('es-CL') + 'M' } } } } });
+const etiquetas = Object.keys(s).map(k => { const [y, m] = k.split('-'); return {{ MESES|tojson }}[parseInt(m) - 1].slice(0, 3) + ' ' + y; });
+new Chart(document.getElementById('graf'), { type: 'bar', data: { labels: etiquetas, datasets: [{ label: 'Monto del período', data: Object.values(s), backgroundColor: SERIES[0] }] },
+  options: { ...clicable(el => { const k = Object.keys(s)[el.index]; const u = new URL(location.href); u.searchParams.set('desde', k); u.searchParams.set('hasta', k); location.href = u; }),
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw), footer: () => 'Clic para filtrar este mes' } } },
+    scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
 </script>
 {% endif %}
 {% endblock %}
