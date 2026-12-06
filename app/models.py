@@ -1,0 +1,236 @@
+import json
+from datetime import datetime, timezone
+
+from flask_login import UserMixin
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import generate_password_hash, check_password_hash
+
+db = SQLAlchemy()
+
+MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
+         "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+
+ESTADOS_EP = ["Recibido", "En revisión", "Observado", "Aprobado", "Pagado"]
+
+
+def ahora():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class Usuario(UserMixin, db.Model):
+    __tablename__ = "usuarios"
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
+    nombre = db.Column(db.String(255), nullable=False)
+    cargo = db.Column(db.String(255))
+    telefono = db.Column(db.String(50))
+    rol = db.Column(db.String(20), nullable=False, default="usuario")  # admin | usuario
+    activo = db.Column(db.Boolean, nullable=False, default=True)
+    debe_cambiar_password = db.Column(db.Boolean, nullable=False, default=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    creado = db.Column(db.DateTime, default=ahora)
+    ultimo_acceso = db.Column(db.DateTime)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+    @property
+    def es_admin(self):
+        return self.rol == "admin"
+
+    @property
+    def is_active(self):
+        return self.activo
+
+
+class Contrato(db.Model):
+    __tablename__ = "contratos"
+    id = db.Column(db.Integer, primary_key=True)
+    codigo = db.Column(db.String(100), unique=True, nullable=False)
+    nombre = db.Column(db.String(255), nullable=False)
+    mandante = db.Column(db.String(255))
+    contratista = db.Column(db.String(255))
+    moneda = db.Column(db.String(10), default="CLP")
+    monto_contrato = db.Column(db.Float)
+    fecha_inicio = db.Column(db.Date)
+    fecha_termino = db.Column(db.Date)
+    activo = db.Column(db.Boolean, default=True)
+    notas = db.Column(db.Text)
+    # Último mapeo de columnas confirmado (campo -> texto de encabezado), para reutilizarlo
+    mapeo_json = db.Column(db.Text)
+    creado = db.Column(db.DateTime, default=ahora)
+
+    estados = db.relationship("EstadoPago", backref="contrato", lazy="dynamic",
+                              cascade="all, delete-orphan")
+
+    @property
+    def mapeo(self):
+        return json.loads(self.mapeo_json) if self.mapeo_json else {}
+
+    @mapeo.setter
+    def mapeo(self, value):
+        self.mapeo_json = json.dumps(value or {}, ensure_ascii=False)
+
+    def estados_ordenados(self):
+        return self.estados.order_by(EstadoPago.anio, EstadoPago.mes).all()
+
+
+class EstadoPago(db.Model):
+    __tablename__ = "estados_pago"
+    __table_args__ = (db.UniqueConstraint("contrato_id", "anio", "mes", name="uq_ep_contrato_periodo"),)
+    id = db.Column(db.Integer, primary_key=True)
+    contrato_id = db.Column(db.Integer, db.ForeignKey("contratos.id"), nullable=False, index=True)
+    anio = db.Column(db.Integer, nullable=False, index=True)
+    mes = db.Column(db.Integer, nullable=False)
+    numero = db.Column(db.Integer)
+    estado = db.Column(db.String(30), default="Recibido")
+    observaciones = db.Column(db.Text)
+
+    # Totales calculados desde las partidas
+    monto_contrato = db.Column(db.Float, default=0)
+    monto_anterior = db.Column(db.Float, default=0)
+    monto_periodo = db.Column(db.Float, default=0)
+    monto_acumulado = db.Column(db.Float, default=0)
+    # Total informado en la fila "TOTAL" del Excel (si existe)
+    total_excel_periodo = db.Column(db.Float)
+    total_excel_acumulado = db.Column(db.Float)
+
+    archivo_nombre = db.Column(db.String(255))
+    archivo_datos = db.Column(db.LargeBinary)
+    hoja = db.Column(db.String(255))
+    mapeo_json = db.Column(db.Text)
+    # Valores leídos de la carátula (valor contrato, cobrado a la fecha, reajustes, IVA, etc.)
+    resumen_json = db.Column(db.Text)
+    # Datos generales detectados (N° contrato, fechas, etc.)
+    meta_json = db.Column(db.Text)
+
+    subido_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    subido_por = db.relationship("Usuario")
+    creado = db.Column(db.DateTime, default=ahora)
+    actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
+
+    partidas = db.relationship("Partida", backref="estado_pago", lazy="dynamic",
+                               cascade="all, delete-orphan", order_by="Partida.orden")
+    alertas = db.relationship("Alerta", backref="estado_pago", lazy="dynamic",
+                              cascade="all, delete-orphan")
+
+    @property
+    def periodo(self):
+        return f"{MESES[self.mes - 1]} {self.anio}"
+
+    @property
+    def clave_periodo(self):
+        return self.anio * 12 + (self.mes - 1)
+
+    @property
+    def avance(self):
+        base = self.monto_contrato or (self.contrato.monto_contrato if self.contrato else 0)
+        return (self.monto_acumulado / base * 100) if base else None
+
+    @property
+    def resumen(self):
+        return json.loads(self.resumen_json) if self.resumen_json else {}
+
+    @property
+    def meta(self):
+        return json.loads(self.meta_json) if self.meta_json else {}
+
+    def alertas_abiertas(self):
+        return self.alertas.filter_by(resuelta=False)
+
+    def anterior(self):
+        return (EstadoPago.query.filter(EstadoPago.contrato_id == self.contrato_id)
+                .filter((EstadoPago.anio * 12 + EstadoPago.mes) < (self.anio * 12 + self.mes))
+                .order_by(EstadoPago.anio.desc(), EstadoPago.mes.desc()).first())
+
+    def siguiente(self):
+        return (EstadoPago.query.filter(EstadoPago.contrato_id == self.contrato_id)
+                .filter((EstadoPago.anio * 12 + EstadoPago.mes) > (self.anio * 12 + self.mes))
+                .order_by(EstadoPago.anio, EstadoPago.mes).first())
+
+
+class Partida(db.Model):
+    __tablename__ = "partidas"
+    id = db.Column(db.Integer, primary_key=True)
+    estado_pago_id = db.Column(db.Integer, db.ForeignKey("estados_pago.id"), nullable=False, index=True)
+    orden = db.Column(db.Integer)
+    fila_excel = db.Column(db.Integer)
+    # partida | titulo | agrupador (subtotal de capítulo) | resumen (reajuste, IVA, etc.)
+    tipo_fila = db.Column(db.String(20), default="partida")
+    item = db.Column(db.String(100))
+    descripcion = db.Column(db.Text)
+    unidad = db.Column(db.String(50))
+    cant_contrato = db.Column(db.Float)
+    precio_unitario = db.Column(db.Float)
+    monto_contrato = db.Column(db.Float)
+    cant_anterior = db.Column(db.Float)
+    cant_periodo = db.Column(db.Float)
+    cant_acumulada = db.Column(db.Float)
+    monto_anterior = db.Column(db.Float)
+    monto_periodo = db.Column(db.Float)
+    monto_acumulado = db.Column(db.Float)
+    porcentaje_avance = db.Column(db.Float)
+
+    @property
+    def es_partida(self):
+        return self.tipo_fila == "partida"
+
+    @property
+    def clave(self):
+        """Clave para relacionar la misma partida entre meses."""
+        import re
+        if self.item and self.tipo_fila == "partida":
+            return "i:" + str(self.item).strip().lower()
+        desc = re.sub(r"\(.*?\)|[0-9.,%]+", " ", str(self.descripcion or "").lower())
+        return self.tipo_fila[:1] + ":" + " ".join(desc.split())
+
+
+class Alerta(db.Model):
+    __tablename__ = "alertas"
+    id = db.Column(db.Integer, primary_key=True)
+    estado_pago_id = db.Column(db.Integer, db.ForeignKey("estados_pago.id"), nullable=False, index=True)
+    severidad = db.Column(db.String(20), nullable=False)  # critica | advertencia | info
+    tipo = db.Column(db.String(60), nullable=False)
+    mensaje = db.Column(db.Text, nullable=False)
+    item = db.Column(db.String(100))
+    valor_esperado = db.Column(db.Float)
+    valor_encontrado = db.Column(db.Float)
+    resuelta = db.Column(db.Boolean, default=False)
+    resuelta_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    resuelta_por = db.relationship("Usuario")
+    comentario = db.Column(db.Text)
+    creado = db.Column(db.DateTime, default=ahora)
+
+    @property
+    def diferencia(self):
+        if self.valor_esperado is None or self.valor_encontrado is None:
+            return None
+        return self.valor_encontrado - self.valor_esperado
+
+
+class CargaTemporal(db.Model):
+    """Archivo subido que aún no se confirma (paso de revisión del mapeo)."""
+    __tablename__ = "cargas_temporales"
+    id = db.Column(db.Integer, primary_key=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    contrato_id = db.Column(db.Integer, db.ForeignKey("contratos.id"), nullable=False)
+    contrato = db.relationship("Contrato")
+    anio = db.Column(db.Integer, nullable=False)
+    mes = db.Column(db.Integer, nullable=False)
+    archivo_nombre = db.Column(db.String(255))
+    archivo_datos = db.Column(db.LargeBinary, nullable=False)
+    reemplazar = db.Column(db.Boolean, default=False)
+    creado = db.Column(db.DateTime, default=ahora)
+
+
+class Bitacora(db.Model):
+    __tablename__ = "bitacora"
+    id = db.Column(db.Integer, primary_key=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    usuario = db.relationship("Usuario")
+    accion = db.Column(db.String(100), nullable=False)
+    detalle = db.Column(db.Text)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)

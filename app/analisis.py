@@ -1,0 +1,302 @@
+"""Validaciones de cada estado de pago y cuadratura de acumulados entre meses."""
+from .models import db, Alerta, EstadoPago, MESES
+from .excel_parser import ETIQUETAS_TXT
+from .utils import fmt_money, fmt_num
+
+IVA = 0.19
+
+
+def _tol(valor, pesos=1.0, rel=0.0):
+    return max(pesos, abs(valor or 0) * rel)
+
+
+def _difiere(a, b, pesos=1.0, rel=0.0):
+    if a is None or b is None:
+        return False
+    return abs(a - b) > _tol(max(abs(a), abs(b)), pesos, rel)
+
+
+def _etiqueta(p):
+    partes = [x for x in (p.item, (p.descripcion or "")[:60]) if x]
+    return " · ".join(partes) or f"fila {p.fila_excel}"
+
+
+class _Acumulador:
+    def __init__(self, ep):
+        self.ep = ep
+        self.alertas = []
+
+    def add(self, severidad, tipo, mensaje, item=None, esperado=None, encontrado=None):
+        self.alertas.append(Alerta(estado_pago_id=self.ep.id, severidad=severidad, tipo=tipo,
+                                   mensaje=mensaje, item=item, valor_esperado=esperado,
+                                   valor_encontrado=encontrado))
+
+
+def analizar(ep: EstadoPago):
+    """Recalcula totales y alertas del estado de pago. Conserva lo marcado como resuelto."""
+    previas = {(a.tipo, a.item or "", a.mensaje): a for a in ep.alertas.all()}
+    for a in ep.alertas.all():
+        db.session.delete(a)
+    db.session.flush()
+
+    partidas = [p for p in ep.partidas.all() if p.tipo_fila == "partida"]
+    resumen_filas = [p for p in ep.partidas.all() if p.tipo_fila == "resumen"]
+    ep.monto_contrato = sum(p.monto_contrato or 0 for p in partidas)
+    ep.monto_anterior = sum(p.monto_anterior or 0 for p in partidas)
+    ep.monto_periodo = sum(p.monto_periodo or 0 for p in partidas)
+    ep.monto_acumulado = sum(p.monto_acumulado or 0 for p in partidas)
+
+    acc = _Acumulador(ep)
+    _validar_filas(acc, partidas)
+    _validar_totales(acc, ep)
+    _validar_caratula(acc, ep, resumen_filas)
+    _validar_meta(acc, ep)
+    anterior = ep.anterior()
+    if anterior:
+        _comparar_con_anterior(acc, ep, anterior)
+    elif ep.monto_anterior and abs(ep.monto_anterior) > 1:
+        acc.add("info", "sin_ep_anterior",
+                f"El EP informa un acumulado anterior de {fmt_money(ep.monto_anterior)}, pero no hay un "
+                f"estado de pago anterior cargado en la plataforma para verificarlo.")
+
+    for a in acc.alertas:
+        prev = previas.get((a.tipo, a.item or "", a.mensaje))
+        if prev and prev.resuelta:
+            a.resuelta, a.resuelta_por_id, a.comentario = True, prev.resuelta_por_id, prev.comentario
+        db.session.add(a)
+    db.session.flush()
+    return acc.alertas
+
+
+def _validar_filas(acc, partidas):
+    sin_contrato = []
+    for p in partidas:
+        et = _etiqueta(p)
+        if p.monto_anterior is not None and p.monto_periodo is not None and p.monto_acumulado is not None:
+            esperado = p.monto_anterior + p.monto_periodo
+            if _difiere(esperado, p.monto_acumulado, 2):
+                acc.add("critica", "fila_no_cuadra",
+                        f"{et}: anterior + período ({fmt_money(esperado)}) no coincide con el acumulado "
+                        f"informado ({fmt_money(p.monto_acumulado)}).", p.item, esperado, p.monto_acumulado)
+        if p.cant_anterior is not None and p.cant_periodo is not None and p.cant_acumulada is not None:
+            esperado = p.cant_anterior + p.cant_periodo
+            if _difiere(esperado, p.cant_acumulada, 0.001):
+                acc.add("advertencia", "cantidad_no_cuadra",
+                        f"{et}: cantidad anterior + período ({fmt_num(esperado, 3)}) no coincide con la "
+                        f"cantidad acumulada ({fmt_num(p.cant_acumulada, 3)}).", p.item, esperado, p.cant_acumulada)
+        if p.cant_periodo and p.precio_unitario and p.monto_periodo is not None:
+            esperado = p.cant_periodo * p.precio_unitario
+            if _difiere(esperado, p.monto_periodo, 2, 0.0005):
+                acc.add("advertencia", "cantidad_por_precio",
+                        f"{et}: cantidad del período × precio unitario = {fmt_money(esperado)}, pero el monto "
+                        f"del período es {fmt_money(p.monto_periodo)}.", p.item, esperado, p.monto_periodo)
+        if p.monto_periodo is not None and p.monto_periodo < -1:
+            acc.add("advertencia", "periodo_negativo",
+                    f"{et}: monto del período negativo ({fmt_money(p.monto_periodo)}). Verifica si corresponde "
+                    f"a un descuento o corrección.", p.item, None, p.monto_periodo)
+        if p.monto_contrato and p.monto_acumulado and p.monto_acumulado > p.monto_contrato + 1:
+            pct = p.monto_acumulado / p.monto_contrato * 100
+            acc.add("advertencia", "sobre_ejecucion",
+                    f"{et}: acumulado {fmt_money(p.monto_acumulado)} supera el monto contratado de la partida "
+                    f"({fmt_money(p.monto_contrato)}), avance {fmt_num(pct, 1)}%.", p.item,
+                    p.monto_contrato, p.monto_acumulado)
+        elif not p.monto_contrato and p.monto_acumulado and abs(p.monto_acumulado) > 1:
+            sin_contrato.append(p)
+    if sin_contrato:
+        total = sum(p.monto_acumulado for p in sin_contrato)
+        items = ", ".join(p.item or (p.descripcion or "")[:25] for p in sin_contrato[:12])
+        acc.add("info", "sin_monto_contrato",
+                f"{len(sin_contrato)} partidas tienen avance ({fmt_money(total)} acumulado) pero monto contratado "
+                f"en cero: {items}{'…' if len(sin_contrato) > 12 else ''}.", None, 0, total)
+
+
+def _validar_totales(acc, ep):
+    meta = ep.meta
+    total = meta.get("total_excel") or {}
+    if not total:
+        return
+    nombres = {"monto_contrato": ("monto contratado", ep.monto_contrato),
+               "monto_anterior": ("acumulado anterior", ep.monto_anterior),
+               "monto_periodo": ("monto del período", ep.monto_periodo),
+               "monto_acumulado": ("acumulado a la fecha", ep.monto_acumulado)}
+    for campo, (nombre, suma) in nombres.items():
+        informado = total.get(campo)
+        if informado is None or not _difiere(suma, informado, 1):
+            continue
+        sev = "critica" if abs(suma - informado) > max(1000, abs(informado) * 0.0001) else "advertencia"
+        acc.add(sev, "total_no_cuadra",
+                f"La suma de las partidas en {nombre} es {fmt_money(suma)}, pero la fila "
+                f"\"{total.get('descripcion') or 'TOTAL'}\" del Excel indica {fmt_money(informado)} "
+                f"(diferencia {fmt_money(suma - informado)}).", None, informado, suma)
+
+
+def _buscar_resumen(filas, *palabras):
+    for p in filas:
+        d = (p.descripcion or "").lower()
+        if all(w in d for w in palabras):
+            return p
+    return None
+
+
+def _validar_caratula(acc, ep, resumen_filas):
+    r = ep.resumen
+    if not r:
+        return
+
+    def chk(clave, valor_calc, desc_calc, sev="critica", pesos=1.0):
+        inf = r.get(clave)
+        if inf is None or valor_calc is None or not _difiere(inf, valor_calc, pesos):
+            return
+        acc.add(sev, "caratula_no_cuadra",
+                f"Carátula: \"{ETIQUETAS_TXT[clave]}\" = {fmt_money(inf)}, pero {desc_calc} = "
+                f"{fmt_money(valor_calc)} (diferencia {fmt_money(inf - valor_calc)}).", None, valor_calc, inf)
+
+    chk("cobrado_a_la_fecha", ep.monto_acumulado, "el acumulado a la fecha del detalle")
+    chk("pagado_ep_anterior", ep.monto_anterior, "el acumulado anterior del detalle")
+    chk("valor_presente_ep", ep.monto_periodo, "el monto del período del detalle")
+    if r.get("pagado_ep_anterior") is not None and r.get("valor_presente_ep") is not None:
+        chk("cobrado_a_la_fecha", r["pagado_ep_anterior"] + r["valor_presente_ep"],
+            "pagado al EP anterior + valor del presente EP")
+    if r.get("valor_presente_ep") is not None and r.get("reajuste_ep") is not None:
+        chk("valor_presente_con_reajuste", r["valor_presente_ep"] + r["reajuste_ep"],
+            "valor presente + reajuste")
+    base = r.get("valor_presente_con_reajuste")
+    if base is not None:
+        chk("total_neto", base - (r.get("descuento_kpi") or 0), "valor con reajuste − descuentos")
+    if r.get("total_neto") is not None:
+        chk("iva", round(r["total_neto"] * IVA, 2), "el 19% del total neto", "advertencia", 2)
+        if r.get("iva") is not None:
+            chk("total_facturar", r["total_neto"] + r["iva"], "total neto + IVA")
+    if r.get("valor_contrato_inicial") is not None:
+        vigente_calc = r["valor_contrato_inicial"] + (r.get("aumentos_disminuciones") or 0)
+        chk("valor_contrato_vigente", vigente_calc, "valor inicial + aumentos/disminuciones")
+    if r.get("valor_contrato_vigente") and ep.monto_acumulado > r["valor_contrato_vigente"] + 1:
+        acc.add("critica", "sobre_contrato",
+                f"El acumulado a la fecha ({fmt_money(ep.monto_acumulado)}) supera el valor vigente del "
+                f"contrato ({fmt_money(r['valor_contrato_vigente'])}).", None,
+                r["valor_contrato_vigente"], ep.monto_acumulado)
+
+    # Detalle (filas bajo el total) vs carátula
+    neto = _buscar_resumen(resumen_filas, "valor neto")
+    if neto and neto.monto_periodo is not None:
+        chk("total_neto", neto.monto_periodo, "\"VALOR NETO ESTADO DE PAGO\" de la hoja de detalle")
+    reaj = _buscar_resumen(resumen_filas, "reajuste")
+    if reaj:
+        if reaj.monto_periodo is not None:
+            chk("reajuste_ep", reaj.monto_periodo, "el reajuste del período en la hoja de detalle")
+        if reaj.monto_acumulado is not None:
+            chk("reajustes_acumulados", reaj.monto_acumulado, "el reajuste acumulado en la hoja de detalle")
+    pagar = _buscar_resumen(resumen_filas, "total a pagar")
+    if pagar and pagar.monto_periodo is not None:
+        chk("total_facturar", pagar.monto_periodo, "\"TOTAL A PAGAR\" de la hoja de detalle", "critica", 2)
+
+
+def _validar_meta(acc, ep):
+    m = ep.meta
+    contrato = ep.contrato
+    num_det = str(m.get("contrato") or "").strip()
+    num_car = str(m.get("contrato_caratula") or "").strip()
+    if num_det and num_car and num_det != num_car:
+        acc.add("advertencia", "dato_inconsistente",
+                f"El N° de contrato de la carátula ({num_car}) no coincide con el de la hoja de detalle "
+                f"({num_det}).")
+    if num_det and contrato and contrato.codigo and num_det != contrato.codigo.strip():
+        acc.add("advertencia", "dato_inconsistente",
+                f"El archivo indica el contrato {num_det}, pero se cargó en el contrato {contrato.codigo}.")
+    if m.get("mes") and m.get("anio") and (m["mes"], m["anio"]) != (ep.mes, ep.anio):
+        acc.add("advertencia", "periodo_inconsistente",
+                f"El archivo indica el período {MESES[m['mes'] - 1]} {m['anio']}, pero se cargó como {ep.periodo}.")
+    if m.get("numero") and ep.numero and int(m["numero"]) != ep.numero:
+        acc.add("advertencia", "dato_inconsistente",
+                f"El archivo indica EP N° {m['numero']}, pero se registró como EP N° {ep.numero}.")
+
+
+def _comparar_con_anterior(acc, ep, ant):
+    meses = ep.clave_periodo - ant.clave_periodo
+    if meses > 1:
+        acc.add("advertencia", "meses_faltantes",
+                f"Faltan {meses - 1} mes(es) entre el EP anterior cargado ({ant.periodo}) y este ({ep.periodo}).")
+    if ep.numero and ant.numero and ep.numero != ant.numero + 1:
+        acc.add("advertencia", "numeracion",
+                f"Numeración no correlativa: el EP anterior es N° {ant.numero} y este es N° {ep.numero}.")
+
+    def comparable(p):
+        # Las filas de total ya se comparan en "acumulado total"; se comparan partidas y ajustes (reajuste, etc.)
+        return p.tipo_fila == "partida" or (p.tipo_fila == "resumen" and "total" not in (p.descripcion or "").lower())
+    actuales = {p.clave: p for p in ep.partidas.all() if comparable(p)}
+    previas = {p.clave: p for p in ant.partidas.all() if comparable(p)}
+
+    for clave, p in actuales.items():
+        q = previas.get(clave)
+        et = _etiqueta(p)
+        if q is None:
+            if p.tipo_fila == "partida":
+                acc.add("info", "partida_nueva", f"{et}: partida nueva respecto del EP {ant.periodo}.", p.item)
+            continue
+        # Acumulado del mes anterior debe ser igual al "anterior" de este mes
+        if q.monto_acumulado is not None:
+            ant_actual = p.monto_anterior
+            if ant_actual is None and p.monto_acumulado is not None and p.monto_periodo is not None:
+                ant_actual = p.monto_acumulado - p.monto_periodo
+            if _difiere(q.monto_acumulado, ant_actual, 1):
+                acc.add("critica", "acumulado_no_calza",
+                        f"{et}: el acumulado de {ant.periodo} fue {fmt_money(q.monto_acumulado)}, pero en "
+                        f"{ep.periodo} el acumulado anterior es {fmt_money(ant_actual)} "
+                        f"(diferencia {fmt_money(ant_actual - q.monto_acumulado)}).",
+                        p.item, q.monto_acumulado, ant_actual)
+        if p.tipo_fila != "partida":
+            continue
+        if q.cant_acumulada is not None and p.cant_anterior is not None and \
+                _difiere(q.cant_acumulada, p.cant_anterior, 0.001):
+            acc.add("advertencia", "cantidad_no_calza",
+                    f"{et}: la cantidad acumulada de {ant.periodo} fue {fmt_num(q.cant_acumulada, 3)}, pero en "
+                    f"{ep.periodo} la cantidad anterior es {fmt_num(p.cant_anterior, 3)}.",
+                    p.item, q.cant_acumulada, p.cant_anterior)
+        if _difiere(q.precio_unitario, p.precio_unitario, 0.5):
+            acc.add("advertencia", "precio_modificado",
+                    f"{et}: el precio unitario cambió de {fmt_money(q.precio_unitario)} a "
+                    f"{fmt_money(p.precio_unitario)}.", p.item, q.precio_unitario, p.precio_unitario)
+        elif _difiere(q.monto_contrato, p.monto_contrato, 1):
+            acc.add("info", "contrato_modificado",
+                    f"{et}: el monto contratado cambió de {fmt_money(q.monto_contrato)} a "
+                    f"{fmt_money(p.monto_contrato)}.", p.item, q.monto_contrato, p.monto_contrato)
+
+    for clave, q in previas.items():
+        if clave not in actuales and q.tipo_fila == "partida" and q.monto_acumulado and abs(q.monto_acumulado) > 1:
+            acc.add("critica", "partida_eliminada",
+                    f"{_etiqueta(q)}: tenía {fmt_money(q.monto_acumulado)} acumulado en {ant.periodo} y no "
+                    f"aparece en {ep.periodo}.", q.item, q.monto_acumulado, None)
+
+    if _difiere(ant.monto_acumulado, ep.monto_anterior, 1):
+        acc.add("critica", "acumulado_total_no_calza",
+                f"Acumulado total: {ant.periodo} cerró con {fmt_money(ant.monto_acumulado)}, pero {ep.periodo} "
+                f"parte con un acumulado anterior de {fmt_money(ep.monto_anterior)} "
+                f"(diferencia {fmt_money(ep.monto_anterior - ant.monto_acumulado)}).",
+                None, ant.monto_acumulado, ep.monto_anterior)
+
+    ra, rp = ep.resumen, ant.resumen
+    if rp.get("cobrado_a_la_fecha") is not None and ra.get("pagado_ep_anterior") is not None and \
+            _difiere(rp["cobrado_a_la_fecha"], ra["pagado_ep_anterior"], 1):
+        acc.add("critica", "caratula_no_calza",
+                f"Carátula: {ant.periodo} informó {fmt_money(rp['cobrado_a_la_fecha'])} cobrado a la fecha, pero "
+                f"{ep.periodo} indica {fmt_money(ra['pagado_ep_anterior'])} pagado al EP anterior "
+                f"(diferencia {fmt_money(ra['pagado_ep_anterior'] - rp['cobrado_a_la_fecha'])}).",
+                None, rp["cobrado_a_la_fecha"], ra["pagado_ep_anterior"])
+    if rp.get("reajustes_acumulados") is not None and ra.get("reajuste_ep") is not None and \
+            ra.get("reajustes_acumulados") is not None:
+        esperado = rp["reajustes_acumulados"] + ra["reajuste_ep"]
+        if _difiere(esperado, ra["reajustes_acumulados"], 1):
+            acc.add("critica", "reajuste_no_calza",
+                    f"Reajustes acumulados: {ant.periodo} ({fmt_money(rp['reajustes_acumulados'])}) + reajuste de "
+                    f"este EP ({fmt_money(ra['reajuste_ep'])}) = {fmt_money(esperado)}, pero la carátula indica "
+                    f"{fmt_money(ra['reajustes_acumulados'])}.", None, esperado, ra["reajustes_acumulados"])
+    if _difiere(rp.get("valor_contrato_vigente"), ra.get("valor_contrato_vigente"), 1):
+        acc.add("info", "contrato_modificado",
+                f"El valor vigente del contrato cambió de {fmt_money(rp['valor_contrato_vigente'])} a "
+                f"{fmt_money(ra['valor_contrato_vigente'])}.", None,
+                rp["valor_contrato_vigente"], ra["valor_contrato_vigente"])
+
+
+def reanalizar_contrato(contrato):
+    for ep in contrato.estados_ordenados():
+        analizar(ep)

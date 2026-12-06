@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import conteo_alertas %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-3 gap-2">
+  <div><h1 class="h4 mb-0">{{ c.codigo }} · {{ c.nombre }}</h1>
+    <div class="text-muted text-small">{{ [c.mandante, ('Contratista: ' ~ c.contratista) if c.contratista else None]|select|join(' · ') }}{% if c.fecha_inicio %} · {{ c.fecha_inicio.strftime('%d-%m-%Y') }} a {{ c.fecha_termino.strftime('%d-%m-%Y') if c.fecha_termino else '—' }}{% endif %}</div></div>
+  <div class="d-flex gap-2">
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_contrato', cid=c.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar reporte</a>
+    {% if current_user.es_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('contratos.editar', cid=c.id) }}">Editar contrato</a>{% endif %}
+  </div>
+</div>
+{% set ult = filas[-1] if filas else None %}
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Monto contrato</div><div class="valor">{{ base|money }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Acumulado a la fecha</div><div class="valor">{{ ult.ep.monto_acumulado|money if ult else '—' }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Avance financiero</div><div class="valor">{{ ult.avance|pct if ult else '—' }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Saldo por cobrar</div><div class="valor">{{ (base - ult.ep.monto_acumulado)|money if ult and base else '—' }}</div></div></div></div>
+</div>
+<div class="card mb-3"><div class="card-header bg-white"><b>Evolución</b></div><div class="card-body"><canvas id="graf" height="90"></canvas></div></div>
+<div class="card mb-3"><div class="card-header bg-white"><b>Estados de pago</b></div><div class="table-responsive">
+<table class="table table-hover table-sm mb-0 align-middle">
+<thead><tr><th>Período</th><th>N°</th><th>Estado</th><th class="num">Acum. anterior</th><th class="num">Período</th><th class="num">Acumulado</th><th class="num">% Avance</th><th class="num">Reajuste</th><th class="num">Neto a pagar</th><th class="num">Total a facturar</th><th>Alertas</th></tr></thead>
+<tbody>{% for f in filas %}<tr><td><a href="{{ url_for('estados.detalle', eid=f.ep.id) }}">{{ f.ep.periodo }}</a></td><td>{{ f.ep.numero or '' }}</td><td>{{ badge_estado(f.ep.estado) }}</td>
+<td class="num">{{ f.ep.monto_anterior|money }}</td><td class="num">{{ f.ep.monto_periodo|money }}</td><td class="num">{{ f.ep.monto_acumulado|money }}</td>
+<td class="num">{{ f.avance|pct }}</td><td class="num">{{ f.reajuste|money }}</td><td class="num">{{ f.neto|money }}</td><td class="num">{{ f.facturar|money }}</td><td>{{ conteo_alertas(f.alertas) }}</td></tr>
+{% else %}<tr><td colspan="11" class="text-center text-muted py-4">Sin estados de pago.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% if columnas %}
+<div class="card"><div class="card-header bg-white"><b>Monto del período por partida</b></div><div class="table-responsive table-scroll">
+<table class="table table-sm tabla-compacta mb-0 text-small">
+<thead><tr><th>Ítem</th><th>Descripción</th><th class="num">Contrato</th>{% for e in columnas %}<th class="num">{{ MESES[e.mes-1][:3] }} {{ e.anio }}</th>{% endfor %}<th class="num">Acumulado</th><th class="num">% Avance</th></tr></thead>
+<tbody>{% for p in partidas %}{% set av = (p.acumulado or 0) / p.contrato * 100 if p.contrato else none %}
+<tr><td>{{ p.item or '' }}</td><td>{{ (p.descripcion or '')[:45] }}</td><td class="num">{{ p.contrato|money }}</td>
+{% for e in columnas %}<td class="num">{{ p.meses.get(e.id)|money if p.meses.get(e.id) else '' }}</td>{% endfor %}
+<td class="num">{{ p.acumulado|money }}</td><td class="num {{ 'text-danger fw-bold' if av and av > 100 }}">{{ av|pct if av is not none else '' }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script>
+const g = {{ grafico|tojson }};
+const fmt = v => '$' + Math.round(v).toLocaleString('es-CL');
+const ds = [
+  { type: 'bar', label: 'Monto del período (eje derecho)', data: g.periodo, backgroundColor: '#93c5fd', yAxisID: 'y1', borderRadius: 3, order: 2, maxBarThickness: 60 },
+  { type: 'line', label: 'Acumulado', data: g.acumulado, borderColor: '#1f3a5f', backgroundColor: '#1f3a5f', tension: .2, yAxisID: 'y', order: 0, borderWidth: 3 },
+];
+if (g.base) ds.push({ type: 'line', label: 'Monto contrato', data: g.labels.map(() => g.base), borderColor: '#dc2626', borderDash: [6, 4], pointRadius: 0, yAxisID: 'y', order: 1 });
+new Chart(document.getElementById('graf'), { data: { labels: g.labels, datasets: ds },
+  options: { responsive: true, interaction: { mode: 'index', intersect: false },
+    plugins: { tooltip: { callbacks: { label: c => c.dataset.label + ': ' + fmt(c.parsed.y) } } },
+    scales: { y: { position: 'left', beginAtZero: true, ticks: { callback: v => (v/1e6).toLocaleString('es-CL') + 'M' } },
+              y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => (v/1e6).toLocaleString('es-CL') + 'M' } } } } });
+</script>
+{% endblock %}

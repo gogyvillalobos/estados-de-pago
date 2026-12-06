@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h4 mb-0">Estados de pago</h1>
+  <a class="btn btn-primary" href="{{ url_for('estados.subir') }}"><i class="bi bi-upload"></i> Subir Excel</a>
+</div>
+{% if pendientes %}<div class="alert alert-info py-2">Tienes {{ pendientes|length }} carga(s) pendientes de revisión:
+  {% for p in pendientes %}<a href="{{ url_for('estados.revisar', carga_id=p.id) }}">{{ p.archivo_nombre }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+<form class="row g-2 mb-3">
+  <div class="col-auto"><select name="contrato" class="form-select form-select-sm"><option value="">Todos los contratos</option>
+    {% for c in contratos %}<option value="{{ c.id }}" {% if f_contrato == c.id %}selected{% endif %}>{{ c.codigo }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><select name="anio" class="form-select form-select-sm"><option value="">Todos los años</option>
+    {% for a in anios %}<option {% if f_anio == a %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><select name="estado" class="form-select form-select-sm"><option value="">Todos los estados</option>
+    {% for e in ESTADOS_EP %}<option {% if f_estado == e %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><button class="btn btn-sm btn-outline-secondary">Filtrar</button></div>
+</form>
+<div class="card"><div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+<thead><tr><th>Contrato</th><th>Período</th><th>N° EP</th><th>Estado</th><th class="num">Acum. anterior</th><th class="num">Monto período</th><th class="num">Acumulado</th><th class="num">Total a facturar</th><th>Alertas</th><th>Cargado</th></tr></thead>
+<tbody>
+{% for ep in estados %}{% set ab = ep.alertas_abiertas() %}
+<tr><td>{{ ep.contrato.codigo }}</td><td><a href="{{ url_for('estados.detalle', eid=ep.id) }}">{{ ep.periodo }}</a></td><td>{{ ep.numero or '' }}</td>
+<td>{{ badge_estado(ep.estado) }}</td><td class="num">{{ ep.monto_anterior|money }}</td><td class="num">{{ ep.monto_periodo|money }}</td>
+<td class="num">{{ ep.monto_acumulado|money }}</td><td class="num">{{ ep.resumen.get('total_facturar')|money }}</td>
+<td>{% set c = ab.filter_by(severidad='critica').count() %}{% set n = ab.count() %}
+  {% if c %}<span class="badge text-bg-danger">{{ c }} críticas</span>{% endif %}{% if n - c %} <span class="badge text-bg-warning">{{ n - c }}</span>{% endif %}{% if not n %}<i class="bi bi-check-circle text-success"></i>{% endif %}</td>
+<td class="text-small text-muted">{{ ep.creado|fecha(false) }} {{ ep.subido_por.nombre if ep.subido_por else '' }}</td></tr>
+{% else %}<tr><td colspan="10" class="text-center text-muted py-4">No hay estados de pago cargados.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

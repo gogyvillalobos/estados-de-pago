@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block content %}
+<h1 class="h4 mb-3">{{ 'Editar contrato ' ~ c.codigo if c.id else 'Nuevo contrato' }}</h1>
+<div class="row g-3"><div class="col-lg-7"><div class="card"><div class="card-body">
+<form method="post">{{ csrf() }}
+  <div class="row">
+    <div class="col-md-4 mb-3"><label class="form-label">Código / N° contrato *</label><input name="codigo" class="form-control" value="{{ c.codigo or '' }}" required></div>
+    <div class="col-md-8 mb-3"><label class="form-label">Nombre *</label><input name="nombre" class="form-control" value="{{ c.nombre or '' }}" required></div>
+    <div class="col-md-6 mb-3"><label class="form-label">Mandante</label><input name="mandante" class="form-control" value="{{ c.mandante or '' }}"></div>
+    <div class="col-md-6 mb-3"><label class="form-label">Contratista</label><input name="contratista" class="form-control" value="{{ c.contratista or '' }}"></div>
+    <div class="col-md-4 mb-3"><label class="form-label">Monto contrato</label><input name="monto_contrato" class="form-control" value="{{ c.monto_contrato|num if c.monto_contrato else '' }}"></div>
+    <div class="col-md-2 mb-3"><label class="form-label">Moneda</label><input name="moneda" class="form-control" value="{{ c.moneda or 'CLP' }}"></div>
+    <div class="col-md-3 mb-3"><label class="form-label">Inicio</label><input type="date" name="fecha_inicio" class="form-control" value="{{ c.fecha_inicio or '' }}"></div>
+    <div class="col-md-3 mb-3"><label class="form-label">Término</label><input type="date" name="fecha_termino" class="form-control" value="{{ c.fecha_termino or '' }}"></div>
+    <div class="col-12 mb-3"><label class="form-label">Notas</label><textarea name="notas" class="form-control" rows="2">{{ c.notas or '' }}</textarea></div>
+  </div>
+  {% if c.id %}<div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="activo" id="act" {% if c.activo %}checked{% endif %}>
+    <label class="form-check-label" for="act">Contrato activo (si está activo, el panel avisa de meses sin EP)</label></div>{% endif %}
+  <button class="btn btn-primary">Guardar</button>
+</form></div></div></div>
+{% if c.id %}
+<div class="col-lg-5"><div class="card border-danger"><div class="card-body">
+  <h2 class="h6 text-danger">Eliminar contrato</h2>
+  <p class="text-small text-muted">Se eliminan también todos sus estados de pago y alertas. Escribe <b>{{ c.codigo }}</b> para confirmar.</p>
+  <form method="post" action="{{ url_for('contratos.eliminar', cid=c.id) }}">{{ csrf() }}
+    <div class="input-group"><input name="confirmar" class="form-control" placeholder="{{ c.codigo }}"><button class="btn btn-danger">Eliminar</button></div>
+  </form></div></div></div>
+{% endif %}
+</div>
+{% endblock %}

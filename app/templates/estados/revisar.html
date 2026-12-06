@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, select_mes %}
+{% block content %}
+<h1 class="h4 mb-1">Revisar lectura: {{ carga.archivo_nombre }}</h1>
+<p class="text-muted">Contrato {{ carga.contrato.codigo }} · detectado: EP N° {{ r.meta.get('numero', '—') }}{% if r.meta.get('mes') %}, {{ MESES[r.meta.mes - 1] }} {{ r.meta.anio }}{% endif %}</p>
+{% for a in r.advertencias %}<div class="alert alert-warning py-2">{{ a }}</div>{% endfor %}
+<form method="post">{{ csrf() }}
+<input type="hidden" name="hoja_previa" value="{{ r.hoja }}"><input type="hidden" name="fila_previa" value="{{ r.fila_encabezado }}">
+<div class="card mb-3"><div class="card-body">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3"><label class="form-label">Hoja</label>
+      <select name="hoja" class="form-select">{% for h in r.hojas %}<option {% if h == r.hoja %}selected{% endif %}>{{ h }}</option>{% endfor %}</select></div>
+    <div class="col-md-2"><label class="form-label">Fila de encabezados</label><input type="number" name="fila_encabezado" class="form-control" value="{{ r.fila_encabezado }}" min="1"></div>
+    <div class="col-md-2"><label class="form-label">Mes</label>{{ select_mes('mes', carga.mes) }}</div>
+    <div class="col-md-2"><label class="form-label">Año</label><input type="number" name="anio" class="form-control" value="{{ carga.anio }}"></div>
+    <div class="col-md-3">{% if current_user.es_admin %}<div class="form-check"><input class="form-check-input" type="checkbox" name="reemplazar" id="rem" {% if carga.reemplazar %}checked{% endif %}>
+      <label class="form-check-label" for="rem">Reemplazar si existe</label></div>{% endif %}</div>
+  </div>
+</div></div>
+<div class="card mb-3"><div class="card-body">
+  <h2 class="h6">Columnas</h2>
+  <div class="row g-2">
+  {% for campo, nombre in campos %}
+    <div class="col-md-4 col-lg-3"><label class="form-label text-small mb-0">{{ nombre }}</label>
+      <select name="map_{{ campo }}" class="form-select form-select-sm">
+        <option value="-1">— No usar —</option>
+        {% for i, t in r.columnas %}<option value="{{ i }}" {% if r.mapeo.get(campo) == i %}selected{% endif %}>{{ 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] if i < 26 else i }}: {{ t[:60] }}</option>{% endfor %}
+      </select></div>
+  {% endfor %}
+  </div>
+</div></div>
+<div class="d-flex gap-2 mb-3">
+  <button name="accion" value="previsualizar" class="btn btn-outline-primary">Actualizar vista previa</button>
+  <button name="accion" value="confirmar" class="btn btn-success"><i class="bi bi-check2"></i> Confirmar y guardar</button>
+  <button name="accion" value="descartar" class="btn btn-outline-danger ms-auto" formnovalidate>Descartar</button>
+</div>
+</form>
+<div class="card"><div class="card-body">
+<h2 class="h6">Vista previa (primeras {{ vista|length }} filas de {{ r.filas|length }})</h2>
+<div class="table-responsive"><table class="table table-sm tabla-compacta text-small">
+<thead><tr><th>Fila</th><th>Tipo</th>{% for campo, nombre in campos if campo in r.mapeo %}<th>{{ nombre }}</th>{% endfor %}</tr></thead>
+<tbody>{% for f in vista %}<tr class="{{ 'fila-' ~ f.tipo_fila if f.tipo_fila != 'partida' else '' }}"><td>{{ f.fila_excel }}</td><td>{{ f.tipo_fila }}</td>
+{% for campo, nombre in campos if campo in r.mapeo %}<td class="{{ 'num' if campo not in ('item','descripcion','unidad') }}">{% if campo in ('item','descripcion','unidad') %}{{ (f.get(campo) or '')[:50] }}{% else %}{{ f.get(campo)|num(2 if campo.startswith('cant') or campo == 'porcentaje_avance' else 0) }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+{% if r.total_excel %}<p class="text-small mb-0">Fila de total detectada: {{ r.total_excel.fila }} ({{ r.total_excel.descripcion }})</p>{% endif %}
+</div></div>
+{% endblock %}

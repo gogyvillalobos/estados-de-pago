@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, select_mes %}
+{% block content %}
+<h1 class="h4 mb-3">Subir estados de pago</h1>
+<div class="row g-3">
+<div class="col-lg-7"><div class="card"><div class="card-body">
+<form method="post" enctype="multipart/form-data">{{ csrf() }}
+  <div class="mb-3"><label class="form-label">Archivos Excel (.xlsx)</label>
+    <input type="file" name="archivos" class="form-control" accept=".xlsx,.xlsm" multiple required>
+    <div class="form-text">Puedes seleccionar varios meses a la vez. Se procesan en orden cronológico.</div></div>
+  <div class="mb-3"><label class="form-label">Contrato</label>
+    <select name="contrato_id" class="form-select">
+      <option value="auto">Detectar desde el archivo (crea el contrato si no existe)</option>
+      {% for c in contratos %}<option value="{{ c.id }}">{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}
+    </select></div>
+  <div class="row">
+    <div class="col mb-3"><label class="form-label">Mes</label>{{ select_mes('mes', None, 'Detectar desde el archivo') }}</div>
+    <div class="col mb-3"><label class="form-label">Año</label><input type="number" name="anio" class="form-control" placeholder="Detectar" min="2000" max="2100"></div>
+  </div>
+  <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="revisar" id="rev">
+    <label class="form-check-label" for="rev">Revisar columnas detectadas antes de guardar</label></div>
+  {% if current_user.es_admin %}
+  <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="reemplazar" id="rem">
+    <label class="form-check-label" for="rem">Reemplazar si ya existe un EP para ese contrato y mes</label></div>
+  {% endif %}
+  <button class="btn btn-primary"><i class="bi bi-upload"></i> Subir y analizar</button>
+</form></div></div></div>
+<div class="col-lg-5"><div class="card"><div class="card-body text-small">
+  <h2 class="h6">¿Qué hace la plataforma con el archivo?</h2>
+  <ol class="mb-2">
+    <li>Busca la hoja del estado de pago (p. ej. <i>ESTADO DE PAGO</i>) y reconoce las columnas: ítem, descripción, unidad, cantidad, precio, total, avance físico y financiero (anterior, presente, acumulado).</li>
+    <li>Lee la <i>Carátula</i>: valor del contrato, cobrado a la fecha, pagado al EP anterior, reajustes, IVA y total a facturar.</li>
+    <li>Detecta N° de EP, mes y N° de contrato.</li>
+    <li>Valida cada partida y compara con el mes anterior: el acumulado anterior debe ser igual al acumulado del EP previo.</li>
+  </ol>
+  <p class="mb-0">Si algo no se reconoce con seguridad, te mostrará una pantalla para corregir el mapeo de columnas. La plataforma recuerda ese mapeo para el contrato.</p>
+</div></div></div>
+</div>
+{% endblock %}

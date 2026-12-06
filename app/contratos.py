@@ -1,0 +1,86 @@
+from datetime import datetime
+
+from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask_login import login_required
+
+from .models import db, Contrato, CargaTemporal
+from .utils import admin_required, registrar
+from .excel_parser import a_numero
+
+bp = Blueprint("contratos", __name__, url_prefix="/contratos")
+
+
+@bp.route("/")
+@login_required
+def lista():
+    contratos = Contrato.query.order_by(Contrato.activo.desc(), Contrato.codigo).all()
+    return render_template("contratos/lista.html", contratos=contratos)
+
+
+def _fecha(v):
+    try:
+        return datetime.strptime(v, "%Y-%m-%d").date() if v else None
+    except ValueError:
+        return None
+
+
+def _guardar(c):
+    codigo = (request.form.get("codigo") or "").strip()
+    nombre = (request.form.get("nombre") or "").strip()
+    if not codigo or not nombre:
+        flash("Código y nombre son obligatorios.", "danger")
+        return False
+    otro = Contrato.query.filter_by(codigo=codigo).first()
+    if otro and otro.id != c.id:
+        flash("Ya existe un contrato con ese código.", "danger")
+        return False
+    c.codigo, c.nombre = codigo, nombre
+    c.mandante = (request.form.get("mandante") or "").strip()
+    c.contratista = (request.form.get("contratista") or "").strip()
+    c.moneda = (request.form.get("moneda") or "CLP").strip()
+    c.monto_contrato = a_numero(request.form.get("monto_contrato"))
+    c.fecha_inicio = _fecha(request.form.get("fecha_inicio"))
+    c.fecha_termino = _fecha(request.form.get("fecha_termino"))
+    c.activo = bool(request.form.get("activo")) if c.id else True
+    c.notas = request.form.get("notas") or ""
+    return True
+
+
+@bp.route("/nuevo", methods=["GET", "POST"])
+@admin_required
+def nuevo():
+    c = Contrato(moneda="CLP", activo=True)
+    if request.method == "POST" and _guardar(c):
+        db.session.add(c)
+        registrar("contrato_creado", c.codigo)
+        db.session.commit()
+        flash("Contrato creado.", "success")
+        return redirect(url_for("reportes.contrato", cid=c.id))
+    return render_template("contratos/form.html", c=c)
+
+
+@bp.route("/<int:cid>/editar", methods=["GET", "POST"])
+@admin_required
+def editar(cid):
+    c = db.get_or_404(Contrato, cid)
+    if request.method == "POST" and _guardar(c):
+        registrar("contrato_editado", c.codigo)
+        db.session.commit()
+        flash("Contrato actualizado.", "success")
+        return redirect(url_for("reportes.contrato", cid=c.id))
+    return render_template("contratos/form.html", c=c)
+
+
+@bp.route("/<int:cid>/eliminar", methods=["POST"])
+@admin_required
+def eliminar(cid):
+    c = db.get_or_404(Contrato, cid)
+    if request.form.get("confirmar") != c.codigo:
+        flash("Para eliminar escribe el código del contrato exactamente.", "danger")
+        return redirect(url_for("contratos.editar", cid=cid))
+    registrar("contrato_eliminado", f"{c.codigo} con {c.estados.count()} EP")
+    CargaTemporal.query.filter_by(contrato_id=c.id).delete()
+    db.session.delete(c)
+    db.session.commit()
+    flash("Contrato y sus estados de pago eliminados.", "success")
+    return redirect(url_for("contratos.lista"))

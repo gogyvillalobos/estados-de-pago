@@ -1,0 +1,17 @@
+<li class="list-group-item {{ 'text-muted' if a.resuelta }}">
+  <div class="d-flex gap-2 align-items-start">
+    <div>{{ badge_severidad(a.severidad) }}</div>
+    <div class="flex-grow-1">
+      {% if mostrar_ep %}<a class="text-small" href="{{ url_for('estados.detalle', eid=a.estado_pago_id) }}">{{ a.estado_pago.contrato.codigo }} · {{ a.estado_pago.periodo }}</a><br>{% endif %}
+      {{ a.mensaje }}
+      {% if a.resuelta %}<div class="text-small"><i class="bi bi-check2-circle"></i> Resuelta{% if a.resuelta_por %} por {{ a.resuelta_por.nombre }}{% endif %}{% if a.comentario %}: {{ a.comentario }}{% endif %}</div>{% endif %}
+    </div>
+    {% if current_user.es_admin %}
+    <form method="post" action="{{ url_for('estados.resolver_alerta', aid=a.id) }}" class="d-flex gap-1">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ request.full_path }}">
+      {% if a.resuelta %}<button name="reabrir" value="1" class="btn btn-sm btn-outline-secondary">Reabrir</button>
+      {% else %}<input name="comentario" class="form-control form-control-sm" placeholder="Comentario" style="width:170px"><button class="btn btn-sm btn-outline-success">Resolver</button>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+</li>

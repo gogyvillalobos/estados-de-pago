@@ -1,0 +1,124 @@
+import os
+import secrets
+
+from flask import Flask, redirect, url_for, request, flash
+from flask_login import LoginManager, current_user
+
+from .models import db, Usuario
+from . import utils
+
+login_manager = LoginManager()
+login_manager.login_view = "auth.login"
+login_manager.login_message = "Inicia sesión para continuar."
+login_manager.login_message_category = "warning"
+
+
+def _database_url():
+    # Vercel + Neon entregan DATABASE_URL o POSTGRES_URL
+    url = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
+    if not url:
+        # Solo para desarrollo local (en Vercel el disco no es persistente)
+        base = "/tmp" if os.environ.get("VERCEL") else os.path.abspath("instance")
+        os.makedirs(base, exist_ok=True)
+        return "sqlite:///" + os.path.join(base, "estados_pago.db")
+    # Railway/Heroku entregan "postgres://", SQLAlchemy necesita "postgresql://"
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+def _clave_respaldo():
+    """Si falta SECRET_KEY, deriva una clave estable de la URL de la base (mejor que una aleatoria
+    por instancia, que cerraría las sesiones). Igual se recomienda definir SECRET_KEY."""
+    import hashlib
+    url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+    return hashlib.sha256(("ep-" + url).encode()).hexdigest() if url else secrets.token_hex(32)
+
+
+def _engine_options():
+    opts = {"pool_pre_ping": True}
+    if _database_url().startswith("postgresql"):
+        # En entorno serverless no conviene mantener un pool propio de conexiones
+        from sqlalchemy.pool import NullPool
+        opts["poolclass"] = NullPool
+    return opts
+
+
+def create_app(config=None):
+    if os.environ.get("VERCEL") and not os.environ.get("SECRET_KEY"):
+        print("[estados-de-pago] ADVERTENCIA: falta SECRET_KEY; las sesiones se perderán entre instancias.")
+    # En Vercel los archivos de public/ los sirve su CDN; localmente los sirve Flask
+    app = Flask(__name__, static_folder=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                     "public", "vendor"), static_url_path="/vendor")
+    app.config.update(
+        SECRET_KEY=os.environ.get("SECRET_KEY") or _clave_respaldo(),
+        SQLALCHEMY_DATABASE_URI=_database_url(),
+        SQLALCHEMY_ENGINE_OPTIONS=_engine_options(),
+        MAX_CONTENT_LENGTH=15 * 1024 * 1024,  # 15 MB por archivo (Vercel admite hasta 20 MB)
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")) or os.environ.get("COOKIE_SECURE") == "1",
+        WTF_CSRF_ENABLED=True,
+    )
+    if config:
+        app.config.update(config)
+
+    db.init_app(app)
+    login_manager.init_app(app)
+    utils.init_app(app)
+
+    from .auth import bp as auth_bp
+    from .admin import bp as admin_bp
+    from .contratos import bp as contratos_bp
+    from .estados import bp as estados_bp
+    from .reportes import bp as reportes_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(contratos_bp)
+    app.register_blueprint(estados_bp)
+    app.register_blueprint(reportes_bp)
+
+    @app.before_request
+    def forzar_cambio_password():
+        if (
+            current_user.is_authenticated
+            and current_user.debe_cambiar_password
+            and request.endpoint not in ("auth.cambiar_password", "auth.logout", "static")
+        ):
+            flash("Debes definir una nueva contraseña antes de continuar.", "warning")
+            return redirect(url_for("auth.cambiar_password"))
+
+    @app.route("/")
+    def index():
+        return redirect(url_for("reportes.dashboard"))
+
+    with app.app_context():
+        try:
+            db.create_all()
+        except Exception:  # carrera entre instancias al crear tablas
+            db.session.rollback()
+        _crear_admin_inicial()
+
+    return app
+
+
+@login_manager.user_loader
+def load_user(user_id):
+    return db.session.get(Usuario, int(user_id))
+
+
+def _crear_admin_inicial():
+    if Usuario.query.count() > 0:
+        return
+    email = os.environ.get("ADMIN_EMAIL", "admin@estadosdepago.cl").lower().strip()
+    password = os.environ.get("ADMIN_PASSWORD", "CambiarEsta123")
+    admin = Usuario(email=email, nombre="Administrador", rol="admin", debe_cambiar_password=True)
+    admin.set_password(password)
+    db.session.add(admin)
+    try:
+        db.session.commit()
+    except Exception:  # otra instancia lo creó al mismo tiempo
+        db.session.rollback()
+        return
+    print(f"[estados-de-pago] Usuario administrador inicial creado: {email}")

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h4 mb-0">Usuarios</h1>
+  <a class="btn btn-primary" href="{{ url_for('admin.usuario_nuevo') }}"><i class="bi bi-person-plus"></i> Nuevo usuario</a>
+</div>
+<div class="card"><div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+  <thead><tr><th>Nombre</th><th>Correo</th><th>Cargo</th><th>Perfil</th><th>Estado</th><th>Último acceso</th><th></th></tr></thead>
+  <tbody>
+  {% for u in usuarios %}
+    <tr class="{{ '' if u.activo else 'text-muted' }}">
+      <td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.cargo or '' }}</td>
+      <td>{% if u.es_admin %}<span class="badge text-bg-primary">Administrador</span>{% else %}<span class="badge text-bg-secondary">Usuario</span>{% endif %}</td>
+      <td>{% if u.activo %}Activo{% else %}Inactivo{% endif %}{% if u.debe_cambiar_password %} <span class="badge text-bg-light">clave temporal</span>{% endif %}</td>
+      <td>{{ u.ultimo_acceso|fecha }}</td>
+      <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin.usuario_editar', uid=u.id) }}">Editar</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

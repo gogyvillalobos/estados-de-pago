@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import conteo_alertas %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Panel {{ anio }}</h1>
+  <form class="d-flex gap-2">
+    <select name="anio" class="form-select form-select-sm" onchange="this.form.submit()">{% for a in anios %}<option {% if a == anio %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+    <a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ url_for('reportes.exportar_anio', anio=anio) }}"><i class="bi bi-file-earmark-excel"></i> Exportar año</a>
+  </form>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-2"><div class="card kpi"><div class="card-body"><div class="etiqueta">Contratos activos</div><div class="valor">{{ kpis.contratos }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card kpi"><div class="card-body"><div class="etiqueta">EP cargados {{ anio }}</div><div class="valor">{{ kpis.eps }}</div></div></div></div>
+  <div class="col-12 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Monto período {{ anio }}</div><div class="valor">{{ kpis.monto_anio|money }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><a class="text-decoration-none text-reset" href="{{ url_for('estados.alertas') }}"><div class="card kpi"><div class="card-body"><div class="etiqueta">Alertas abiertas</div>
+    <div class="valor">{{ kpis.alertas }} {% if kpis.criticas %}<span class="badge text-bg-danger fs-6 align-middle">{{ kpis.criticas }} críticas</span>{% endif %}</div></div></div></a></div>
+  <div class="col-6 col-lg-2"><div class="card kpi"><div class="card-body"><div class="etiqueta">Meses sin EP</div><div class="valor {{ 'text-warning' if kpis.faltantes }}">{{ kpis.faltantes }}</div></div></div></div>
+</div>
+
+<div class="card mb-3"><div class="card-header bg-white"><b>Control mensual {{ anio }}</b>
+  <span class="text-small text-muted ms-2">monto del período · <span class="celda-ok px-1">sin alertas</span> <span class="celda-alerta px-1">advertencias</span> <span class="celda-critica px-1">críticas</span> <span class="celda-falta px-1">falta EP</span></span></div>
+<div class="table-responsive"><table class="table table-bordered table-sm mb-0 matriz text-small">
+<thead><tr><th class="text-start">Contrato</th>{% for m in meses_cortos %}<th>{{ m }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for c in contratos %}<tr><td class="text-start text-nowrap"><a href="{{ url_for('reportes.contrato', cid=c.id) }}">{{ c.codigo }}</a><div class="text-muted" style="font-size:.72rem">{{ c.nombre[:40] }}</div></td>
+{% for mes in range(1, 13) %}{% set ep = matriz.get(c.id, {}).get(mes) %}
+  {% if ep %}{% set al = alertas_ep.get(ep.id, {}) %}
+  <td class="{{ 'celda-critica' if al.get('critica') else ('celda-alerta' if al.get('advertencia') else 'celda-ok') }}">
+    <a class="text-reset text-decoration-none" href="{{ url_for('estados.detalle', eid=ep.id) }}" title="EP {{ ep.numero }} · {{ ep.estado }}">
+    {{ (ep.monto_periodo / 1000000)|num(1) }}M<br>{% if al.get('critica') %}<i class="bi bi-exclamation-octagon-fill text-danger"></i>{% elif al.get('advertencia') %}<i class="bi bi-exclamation-triangle-fill text-warning"></i>{% else %}<i class="bi bi-check text-success"></i>{% endif %}</a></td>
+  {% elif mes in faltantes.get(c.id, ()) %}<td class="celda-falta" title="Falta EP"></td>
+  {% else %}<td></td>{% endif %}
+{% endfor %}</tr>
+{% else %}<tr><td colspan="13" class="text-center text-muted py-4">Sin datos. <a href="{{ url_for('estados.subir') }}">Sube tu primer estado de pago</a>.</td></tr>{% endfor %}
+</tbody></table></div></div>
+
+<div class="row g-3">
+  <div class="col-lg-7"><div class="card h-100"><div class="card-header bg-white"><b>Monto del período por mes</b></div><div class="card-body"><canvas id="graf" height="120"></canvas></div></div></div>
+  <div class="col-lg-5">
+    <div class="card mb-3"><div class="card-header bg-white"><b>Alertas críticas recientes</b></div>
+      <ul class="list-group list-group-flush text-small">
+      {% for a in criticas %}<li class="list-group-item"><a href="{{ url_for('estados.detalle', eid=a.estado_pago_id) }}">{{ a.estado_pago.contrato.codigo }} · {{ a.estado_pago.periodo }}</a><br>{{ a.mensaje }}</li>
+      {% else %}<li class="list-group-item text-success"><i class="bi bi-check-circle"></i> Sin alertas críticas abiertas</li>{% endfor %}
+      </ul></div>
+    <div class="card"><div class="card-header bg-white"><b>Últimas cargas</b></div>
+      <ul class="list-group list-group-flush text-small">
+      {% for ep in ultimas %}<li class="list-group-item d-flex justify-content-between"><a href="{{ url_for('estados.detalle', eid=ep.id) }}">{{ ep.contrato.codigo }} · {{ ep.periodo }}</a><span class="text-muted">{{ ep.creado|fecha(false) }}</span></li>
+      {% else %}<li class="list-group-item text-muted">Sin cargas</li>{% endfor %}
+      </ul></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script>
+const series = {{ series|tojson }};
+const fmt = v => '$' + Math.round(v).toLocaleString('es-CL');
+new Chart(document.getElementById('graf'), {
+  type: 'bar',
+  data: { labels: {{ meses_cortos|tojson }}, datasets: series.map(s => ({ label: s.label, data: s.data, backgroundColor: s.color, borderRadius: 3 })) },
+  options: { responsive: true, plugins: { tooltip: { callbacks: { label: c => c.dataset.label + ': ' + fmt(c.parsed.y) } } },
+    scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ticks: { callback: v => (v/1e6).toLocaleString('es-CL') + 'M' } } } }
+});
+</script>
+{% endblock %}

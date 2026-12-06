@@ -1,0 +1,13 @@
+{% macro csrf() %}<input type="hidden" name="_csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro select_mes(nombre, valor, vacio=None) %}
+<select name="{{ nombre }}" class="form-select">
+  {% if vacio %}<option value="">{{ vacio }}</option>{% endif %}
+  {% for m in MESES %}<option value="{{ loop.index }}" {% if valor == loop.index %}selected{% endif %}>{{ m }}</option>{% endfor %}
+</select>
+{% endmacro %}
+{% macro conteo_alertas(d) %}
+  {% if d.get('critica') %}<span class="badge text-bg-danger">{{ d.critica }}</span>{% endif %}
+  {% if d.get('advertencia') %}<span class="badge text-bg-warning">{{ d.advertencia }}</span>{% endif %}
+  {% if d.get('info') %}<span class="badge text-bg-info">{{ d.info }}</span>{% endif %}
+  {% if not d %}<i class="bi bi-check-circle text-success"></i>{% endif %}
+{% endmacro %}

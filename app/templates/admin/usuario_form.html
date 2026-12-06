@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block content %}
+<h1 class="h4 mb-3">{{ 'Nuevo usuario' if nuevo else 'Editar usuario' }}</h1>
+<div class="row g-3">
+<div class="col-lg-6"><div class="card"><div class="card-body">
+<form method="post">{{ csrf() }}
+  <div class="mb-3"><label class="form-label">Nombre *</label><input name="nombre" class="form-control" value="{{ u.nombre or '' }}" required></div>
+  <div class="mb-3"><label class="form-label">Correo *</label><input type="email" name="email" class="form-control" value="{{ u.email or '' }}" required></div>
+  <div class="row"><div class="col mb-3"><label class="form-label">Cargo</label><input name="cargo" class="form-control" value="{{ u.cargo or '' }}"></div>
+  <div class="col mb-3"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" value="{{ u.telefono or '' }}"></div></div>
+  <div class="mb-3"><label class="form-label">Perfil</label>
+    <select name="rol" class="form-select">
+      <option value="usuario" {% if u.rol == 'usuario' %}selected{% endif %}>Usuario (sube EP y ve reportes)</option>
+      <option value="admin" {% if u.rol == 'admin' %}selected{% endif %}>Administrador (gestión completa)</option>
+    </select></div>
+  {% if nuevo %}
+  <div class="mb-3"><label class="form-label">Contraseña inicial</label><input type="text" name="password" class="form-control" autocomplete="new-password">
+    <div class="form-text">Déjala vacía para generar una temporal. El usuario deberá cambiarla al ingresar.</div></div>
+  {% else %}
+  <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="activo" id="act" {% if u.activo %}checked{% endif %}>
+    <label class="form-check-label" for="act">Usuario activo</label></div>
+  {% endif %}
+  <button class="btn btn-primary">Guardar</button>
+  <a class="btn btn-link" href="{{ url_for('admin.usuarios') }}">Volver</a>
+</form></div></div></div>
+{% if not nuevo %}
+<div class="col-lg-6">
+  <div class="card mb-3"><div class="card-body">
+    <h2 class="h6">Restablecer contraseña</h2>
+    <form method="post" action="{{ url_for('admin.usuario_reset_password', uid=u.id) }}">{{ csrf() }}
+      <div class="input-group"><input type="text" name="password" class="form-control" placeholder="Nueva contraseña (vacío = generar temporal)" autocomplete="new-password">
+      <button class="btn btn-warning">Restablecer</button></div>
+      <div class="form-text">El usuario deberá cambiarla en su próximo ingreso.</div>
+    </form></div></div>
+  {% if u.id != current_user.id and u.activo %}
+  <div class="card"><div class="card-body">
+    <h2 class="h6">Desactivar usuario</h2>
+    <p class="text-muted text-small mb-2">El usuario no podrá ingresar. Se conserva su historial de cargas.</p>
+    <form method="post" action="{{ url_for('admin.usuario_eliminar', uid=u.id) }}" onsubmit="return confirm('¿Desactivar este usuario?')">{{ csrf() }}
+      <button class="btn btn-outline-danger btn-sm">Desactivar</button></form>
+  </div></div>
+  {% endif %}
+</div>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, select_mes %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-3 gap-2">
+  <div>
+    <div class="text-muted text-small"><a href="{{ url_for('reportes.contrato', cid=ep.contrato.id) }}">{{ ep.contrato.codigo }} · {{ ep.contrato.nombre }}</a></div>
+    <h1 class="h4 mb-0">EP N° {{ ep.numero or '—' }} · {{ ep.periodo }} {{ badge_estado(ep.estado) }}</h1>
+    <div class="text-small text-muted">Archivo: {{ ep.archivo_nombre }} (hoja {{ ep.hoja }}) · cargado {{ ep.creado|fecha }}{% if ep.subido_por %} por {{ ep.subido_por.nombre }}{% endif %}</div>
+  </div>
+  <div class="d-flex gap-2">
+    {% if anterior %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.detalle', eid=anterior.id) }}"><i class="bi bi-chevron-left"></i> {{ anterior.periodo }}</a>{% endif %}
+    {% if siguiente %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.detalle', eid=siguiente.id) }}">{{ siguiente.periodo }} <i class="bi bi-chevron-right"></i></a>{% endif %}
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_ep', eid=ep.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('estados.archivo', eid=ep.id) }}"><i class="bi bi-download"></i> Original</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Acumulado anterior</div><div class="valor">{{ ep.monto_anterior|money }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Monto del período</div><div class="valor">{{ ep.monto_periodo|money }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Acumulado a la fecha</div><div class="valor">{{ ep.monto_acumulado|money }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi"><div class="card-body"><div class="etiqueta">Avance financiero</div><div class="valor">{{ ep.avance|pct }}</div>
+    {% if ep.avance %}<div class="progress mt-1" style="height:6px"><div class="progress-bar" style="width:{{ [ep.avance,100]|min }}%"></div></div>{% endif %}</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header bg-white d-flex justify-content-between"><b>Alertas</b>
+      <span class="text-small text-muted">{{ alertas|selectattr('resuelta','equalto',false)|list|length }} abiertas de {{ alertas|length }}</span></div>
+      <ul class="list-group list-group-flush" style="max-height:420px;overflow:auto">
+        {% for a in alertas %}{% include "estados/_alerta.html" %}
+        {% else %}<li class="list-group-item text-success"><i class="bi bi-check-circle"></i> Sin alertas: el EP cuadra internamente y con el mes anterior.</li>{% endfor %}
+      </ul></div>
+  </div>
+  <div class="col-lg-5">
+    {% if ep.resumen %}
+    <div class="card mb-3"><div class="card-header bg-white"><b>Carátula</b></div>
+      <table class="table table-sm mb-0 tabla-compacta">
+      {% for k, v in ep.resumen.items() %}<tr><td>{{ etiquetas.get(k, k) }}</td><td class="num">{{ v|money(2 if k in ('iva','total_facturar') else 0) }}</td></tr>{% endfor %}
+      </table></div>
+    {% endif %}
+    {% if current_user.es_admin %}
+    <div class="card"><div class="card-header bg-white"><b>Gestión</b></div><div class="card-body">
+      <form method="post" action="{{ url_for('estados.editar', eid=ep.id) }}">{{ csrf() }}
+        <div class="row g-2">
+          <div class="col-4"><label class="form-label text-small mb-0">N° EP</label><input type="number" name="numero" class="form-control form-control-sm" value="{{ ep.numero or '' }}"></div>
+          <div class="col-4"><label class="form-label text-small mb-0">Mes</label>{{ select_mes('mes', ep.mes) }}</div>
+          <div class="col-4"><label class="form-label text-small mb-0">Año</label><input type="number" name="anio" class="form-control form-control-sm" value="{{ ep.anio }}"></div>
+          <div class="col-12"><label class="form-label text-small mb-0">Estado</label>
+            <select name="estado" class="form-select form-select-sm">{% for e in ESTADOS_EP %}<option {% if e == ep.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></div>
+          <div class="col-12"><label class="form-label text-small mb-0">Observaciones</label><textarea name="observaciones" class="form-control form-control-sm" rows="2">{{ ep.observaciones or '' }}</textarea></div>
+        </div>
+        <button class="btn btn-sm btn-primary mt-2">Guardar</button>
+      </form>
+      <div class="d-flex gap-2 mt-3">
+        <form method="post" action="{{ url_for('estados.reanalizar', eid=ep.id) }}">{{ csrf() }}<button class="btn btn-sm btn-outline-secondary">Re-analizar</button></form>
+        <form method="post" action="{{ url_for('estados.eliminar', eid=ep.id) }}" onsubmit="return confirm('¿Eliminar este estado de pago?')">{{ csrf() }}<button class="btn btn-sm btn-outline-danger">Eliminar EP</button></form>
+      </div>
+    </div></div>
+    {% elif ep.observaciones %}
+    <div class="card"><div class="card-body"><b>Observaciones:</b> {{ ep.observaciones }}</div></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card"><div class="card-header bg-white d-flex justify-content-between"><b>Partidas</b>
+  {% if anterior %}<span class="text-small text-muted">Columna "Acum. {{ anterior.periodo }}" = acumulado informado en el EP anterior</span>{% endif %}</div>
+<div class="table-responsive table-scroll">
+<table class="table table-sm tabla-compacta mb-0 text-small">
+<thead><tr><th>Ítem</th><th>Descripción</th><th>Un.</th><th class="num">Monto contrato</th>
+  {% if anterior %}<th class="num">Acum. {{ anterior.periodo }}</th>{% endif %}
+  <th class="num">Anterior</th><th class="num">Cant. período</th><th class="num">Período</th><th class="num">Acumulado</th><th class="num">% avance</th></tr></thead>
+<tbody>
+{% for p in partidas %}{% set q = previas.get(p.clave) %}
+{% set descuadre = q and q.monto_acumulado is not none and p.monto_anterior is not none and (q.monto_acumulado - p.monto_anterior)|abs > 1 %}
+<tr class="{{ 'fila-' ~ p.tipo_fila if p.tipo_fila != 'partida' }} {{ 'fila-alerta' if (p.item and p.item in items_con_alerta) or descuadre }}">
+  <td>{{ p.item or '' }}</td><td>{{ p.descripcion or '' }}</td><td>{{ p.unidad or '' }}</td>
+  <td class="num">{{ p.monto_contrato|money }}</td>
+  {% if anterior %}<td class="num {{ 'text-danger fw-bold' if descuadre }}">{{ q.monto_acumulado|money if q else '' }}</td>{% endif %}
+  <td class="num">{{ p.monto_anterior|money }}</td><td class="num">{{ p.cant_periodo|num(3) if p.cant_periodo else '' }}</td>
+  <td class="num">{{ p.monto_periodo|money }}</td><td class="num">{{ p.monto_acumulado|money }}</td>
+  <td class="num">{% if p.tipo_fila == 'partida' and p.monto_contrato %}{{ ((p.monto_acumulado or 0) / p.monto_contrato * 100)|pct }}{% endif %}</td>
+</tr>{% endfor %}
+</tbody>
+<tfoot><tr class="fw-bold"><td colspan="3">Suma de partidas</td><td class="num">{{ ep.monto_contrato|money }}</td>{% if anterior %}<td class="num">{{ anterior.monto_acumulado|money }}</td>{% endif %}
+<td class="num">{{ ep.monto_anterior|money }}</td><td></td><td class="num">{{ ep.monto_periodo|money }}</td><td class="num">{{ ep.monto_acumulado|money }}</td><td></td></tr></tfoot>
+</table></div></div>
+{% endblock %}

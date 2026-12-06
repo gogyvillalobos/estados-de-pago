@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h4 mb-3">Bitácora de actividad</h1>
+<div class="card"><div class="table-responsive">
+<table class="table table-sm mb-0">
+<thead><tr><th>Fecha (UTC)</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead>
+<tbody>{% for b in q.items %}<tr><td class="text-nowrap">{{ b.fecha|fecha }}</td><td>{{ b.usuario.email if b.usuario else '—' }}</td><td>{{ b.accion }}</td><td>{{ b.detalle }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<nav class="mt-2">
+  {% if q.has_prev %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ q.prev_num }}">Anterior</a>{% endif %}
+  {% if q.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ q.next_num }}">Siguiente</a>{% endif %}
+</nav>
+{% endblock %}

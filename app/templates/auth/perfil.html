@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block content %}
+<h1 class="h4 mb-3">Mi perfil</h1>
+<div class="card" style="max-width:560px"><div class="card-body">
+<form method="post">{{ csrf() }}
+  <div class="mb-3"><label class="form-label">Correo</label><input class="form-control" value="{{ current_user.email }}" disabled></div>
+  <div class="mb-3"><label class="form-label">Nombre</label><input name="nombre" class="form-control" value="{{ current_user.nombre }}" required></div>
+  <div class="mb-3"><label class="form-label">Cargo</label><input name="cargo" class="form-control" value="{{ current_user.cargo or '' }}"></div>
+  <div class="mb-3"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" value="{{ current_user.telefono or '' }}"></div>
+  <button class="btn btn-primary">Guardar</button>
+  <a class="btn btn-link" href="{{ url_for('auth.cambiar_password') }}">Cambiar contraseña</a>
+</form></div></div>
+{% endblock %}
