@@ -37,3 +37,16 @@ def test_fisico_financiero(app, admin):
         assert ep.alertas.filter_by(tipo="cantidad_sobre_contrato").count() == 1
     html = admin.get(f"/estados/{eid}").get_data(as_text=True)
     assert "Avance físico vs financiero" in html
+
+
+def test_reajustes(app, admin):
+    data = {"contrato_id": "auto", "archivos": [(io.BytesIO(open(f, "rb").read()), os.path.basename(f)) for f in ARCHIVOS]}
+    admin.post("/estados/subir", data, content_type="multipart/form-data", follow_redirects=True)
+    with app.app_context():
+        eps = EstadoPago.query.order_by(EstadoPago.mes).all()
+        assert not any(e.alertas.filter_by(tipo="reajuste_porcentaje").count() for e in eps)
+        assert eps[2].alertas.filter_by(tipo="reajuste_cambio").count() == 1
+        cid = eps[0].contrato_id
+    html = admin.get(f"/contratos/{cid}").get_data(as_text=True)
+    assert "Reajustes netos pagados por mes" in html and "Verificación de reajustes" in html
+    assert "Reajustes netos pagados por mes" in admin.get("/panel").get_data(as_text=True)

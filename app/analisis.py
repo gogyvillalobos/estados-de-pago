@@ -1,5 +1,5 @@
 """Validaciones de cada estado de pago y cuadratura de acumulados entre meses."""
-from .models import db, Alerta, EstadoPago, MESES
+from .models import db, Alerta, EstadoPago, Partida, MESES
 from .excel_parser import ETIQUETAS_TXT
 from .utils import fmt_money, fmt_num
 
@@ -38,6 +38,8 @@ NOMBRES_ALERTA = {
     "boleta_vencida": "Boleta de garantía vencida",
     "boleta_por_vencer": "Boleta de garantía por vencer",
     "boleta_no_cubre": "Boleta no cubre el plazo",
+    "reajuste_porcentaje": "Reajuste ≠ % × base",
+    "reajuste_cambio": "Cambio en el % de reajuste",
 }
 
 DIAS_AVISO_BOLETA = 30
@@ -95,6 +97,7 @@ def analizar(ep: EstadoPago):
     _validar_documentos(acc, ep)
     _validar_boleta(acc, ep)
     _validar_ritmo(acc, ep)
+    _validar_reajuste(acc, ep)
     anterior = ep.anterior()
     if anterior:
         _comparar_con_anterior(acc, ep, anterior)
@@ -192,6 +195,68 @@ def _validar_fisico(acc, partidas):
                     f"{et}: avance físico {fmt_num(f['pct_fisico'], 1)}% vs financiero {fmt_num(f['pct_financiero'], 1)}% "
                     f"({lado}). Cantidad acumulada × P.U. = {fmt_money(f['valorizado'])}, monto acumulado "
                     f"{fmt_money(p.monto_acumulado)}.", p.item, f["valorizado"], p.monto_acumulado)
+
+
+def reajuste_ep(ep):
+    """Datos del reajuste de un EP: % aplicado (de 'Reajuste (2,738%)'), base, monto del mes y acumulado."""
+    import re
+    filas = ep.partidas.filter_by(tipo_fila="resumen").order_by(Partida.orden).all() if ep.id else []
+    r = ep.resumen or {}
+    fila = next((p for p in filas if "reajuste" in (p.descripcion or "").lower()), None)
+    pct = None
+    if fila:
+        m = re.search(r"(-?\d+(?:[.,]\d+)?)\s*%", fila.descripcion or "")
+        if m:
+            pct = float(m.group(1).replace(",", "."))
+    # Base: el total neto inmediatamente anterior a la fila de reajuste; si no, el valor del EP sin reajuste
+    base = None
+    if fila:
+        previas = [p for p in filas if (p.orden or 0) < (fila.orden or 0) and p.monto_periodo
+                   and "neto" in (p.descripcion or "").lower()]
+        if previas:
+            base = previas[-1].monto_periodo
+    base = base or r.get("valor_presente_ep") or ep.monto_periodo
+    mes = r.get("reajuste_ep")
+    if mes is None and fila:
+        mes = fila.monto_periodo
+    acum = r.get("reajustes_acumulados")
+    if acum is None and fila:
+        acum = fila.monto_acumulado
+    if mes is None and acum is None and pct is None:
+        return None
+    calculado = round(base * pct / 100) if base and pct is not None else None
+    return {"pct": pct, "base": base, "mes": mes, "acumulado": acum, "calculado": calculado,
+            "diferencia": (mes - calculado) if mes is not None and calculado is not None else None}
+
+
+def _validar_reajuste(acc, ep):
+    d = reajuste_ep(ep)
+    if not d:
+        return
+    if d["diferencia"] is not None and abs(d["diferencia"]) > max(2, abs(d["mes"] or 0) * 0.001):
+        acc.add("advertencia", "reajuste_porcentaje",
+                f"Reajuste del período {fmt_money(d['mes'])}, pero {fmt_num(d['pct'], 3)}% × base "
+                f"{fmt_money(d['base'])} = {fmt_money(d['calculado'])} (diferencia {fmt_money(d['diferencia'])}).",
+                None, d["calculado"], d["mes"])
+    ant = ep.anterior()
+    da = reajuste_ep(ant) if ant else None
+    if da and da["pct"] is not None and d["pct"] is not None and abs(da["pct"] - d["pct"]) > 1e-6:
+        acc.add("info", "reajuste_cambio",
+                f"El % de reajuste cambió de {fmt_num(da['pct'], 3)}% ({ant.periodo}) a {fmt_num(d['pct'], 3)}%. "
+                f"Verifica que corresponda a la variación del índice pactado.", None, da["pct"], d["pct"])
+
+
+def serie_reajustes(eps):
+    """Serie mensual y acumulada de reajustes netos de una lista de EP ordenados."""
+    filas, suma = [], 0
+    for e in eps:
+        d = reajuste_ep(e) or {}
+        mes = d.get("mes") or 0
+        suma += mes
+        filas.append({"ep": e, "pct": d.get("pct"), "base": d.get("base"), "mes": mes,
+                      "calculado": d.get("calculado"), "diferencia": d.get("diferencia"),
+                      "acumulado": d["acumulado"] if d.get("acumulado") is not None else suma})
+    return filas
 
 
 def _validar_totales(acc, ep):

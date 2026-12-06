@@ -79,6 +79,13 @@ def dashboard():
                        "ids": [matriz[c.id][m].id if m in matriz[c.id] else None for m in range(1, 13)],
                        "avance": [round(matriz[c.id][m].monto_acumulado / base * 100, 1)
                                   if m in matriz[c.id] and base else None for m in range(1, 13)]})
+    from .analisis import serie_reajustes
+    for i, c in enumerate([c for c in contratos_anio if c.id in matriz]):
+        filas_r = {r["ep"].mes: r for r in serie_reajustes([matriz[c.id][m] for m in sorted(matriz[c.id])])}
+        series[i]["reaj_mes"] = [round(filas_r[m]["mes"]) if m in filas_r else None for m in range(1, 13)]
+        series[i]["reaj_acum"] = [round(filas_r[m]["acumulado"]) if m in filas_r else None for m in range(1, 13)]
+    hay_reajustes = any(v for s in series for v in s["reaj_mes"] if v)
+    total_reaj = sum(v or 0 for s in series for v in s["reaj_mes"])
     total_anio = sum(ep.monto_periodo or 0 for d in matriz.values() for ep in d.values())
     abiertas = Alerta.query.filter_by(resuelta=False)
     sev = dict(db.session.query(Alerta.severidad, db.func.count()).filter(Alerta.resuelta.is_(False))
@@ -108,7 +115,8 @@ def dashboard():
     return render_template("reportes/dashboard.html", anio=anio, anios=anios or [anio], kpis=kpis,
                            contratos=contratos_anio, matriz=matriz, alertas_ep=alertas_ep, faltantes=faltantes,
                            series=series, meses_cortos=[m[:3] for m in MESES], ultimas=ultimas, criticas=criticas,
-                           flujo=flujo, detenidos=detenidos, boletas=boletas, sin_boleta=sin_boleta)
+                           flujo=flujo, detenidos=detenidos, boletas=boletas, sin_boleta=sin_boleta,
+                           hay_reajustes=hay_reajustes, total_reaj=total_reaj)
 
 
 def plazos_flujo():
@@ -167,8 +175,16 @@ def contrato(cid):
     grafico["top"] = [{"label": f"{p['item'] or ''} {(p['descripcion'] or '')[:32]}".strip(), "item": p["item"] or p["descripcion"],
                        "acumulado": round(p["acumulado"]), "contrato": round(p["contrato"] or 0)} for p in top]
     ind = indicadores_contrato(c, eps)
+    from .analisis import serie_reajustes
+    reaj = serie_reajustes(eps)
+    if any(r["mes"] or r["pct"] for r in reaj):
+        grafico["reaj_mes"] = [round(r["mes"] or 0) for r in reaj]
+        grafico["reaj_acum"] = [round(r["acumulado"] or 0) for r in reaj]
+        grafico["reaj_pct"] = [r["pct"] for r in reaj]
+    else:
+        reaj = []
     return render_template("reportes/contrato.html", c=c, filas=filas, base=base, grafico=grafico,
-                           partidas=partidas, columnas=columnas, ind=ind)
+                           partidas=partidas, columnas=columnas, ind=ind, reaj=reaj)
 
 
 # ---------------- Exportaciones a Excel ----------------

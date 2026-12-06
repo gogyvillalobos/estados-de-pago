@@ -25,6 +25,19 @@
     <div class="card-body"><div class="grafico alto-1"><canvas id="gAcum"></canvas></div></div></div></div>
   <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Monto del período</span><span class="ayuda-grafico fw-normal">clic en una barra para abrir el EP</span></div>
     <div class="card-body"><div class="grafico alto-1"><canvas id="gPeriodo"></canvas></div></div></div></div>
+  {% if reaj %}
+  <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Reajustes netos pagados por mes</span><span class="ayuda-grafico fw-normal">clic para abrir el EP</span></div>
+    <div class="card-body"><div class="grafico alto-1"><canvas id="gReajMes"></canvas></div></div></div></div>
+  <div class="col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Reajustes netos acumulados</span><span class="fw-normal text-small">{{ reaj[-1].acumulado|money }}</span></div>
+    <div class="card-body"><div class="grafico alto-1"><canvas id="gReajAcum"></canvas></div></div></div></div>
+  <div class="col-12"><div class="card"><div class="card-header">Verificación de reajustes</div><div class="table-responsive">
+    <table class="table table-sm tabla-compacta mb-0 text-small"><thead><tr><th>EP</th><th class="num">% aplicado</th><th class="num">Base (neto)</th><th class="num">% × base</th><th class="num">Reajuste informado</th><th class="num">Diferencia</th><th class="num">Acumulado</th></tr></thead>
+    <tbody>{% for r in reaj %}<tr><td><a href="{{ url_for('estados.detalle', eid=r.ep.id) }}">N° {{ r.ep.numero or '—' }} · {{ r.ep.periodo }}</a></td>
+      <td class="num">{{ r.pct|num(3) ~ '%' if r.pct is not none else '—' }}{% if loop.index > 1 and r.pct is not none and reaj[loop.index0 - 1].pct is not none and r.pct != reaj[loop.index0 - 1].pct %} <i class="bi bi-arrow-up-right text-primary" title="Cambió el %"></i>{% endif %}</td>
+      <td class="num">{{ r.base|money }}</td><td class="num">{{ r.calculado|money }}</td><td class="num">{{ r.mes|money }}</td>
+      <td class="num {{ 'text-danger fw-semibold' if r.diferencia and r.diferencia|abs > 2 }}">{{ r.diferencia|money if r.diferencia is not none else '' }}{% if r.diferencia is not none and r.diferencia|abs <= 2 %} <i class="bi bi-check-circle text-success"></i>{% endif %}</td>
+      <td class="num">{{ r.acumulado|money }}</td></tr>{% endfor %}</tbody></table></div></div></div>
+  {% endif %}
   {% if grafico.top %}<div class="col-12"><div class="card"><div class="card-header d-flex justify-content-between"><span>Partidas con mayor acumulado</span><span class="ayuda-grafico fw-normal">clic para ver la partida mes a mes</span></div>
     <div class="card-body"><div class="grafico alto-2"><canvas id="gTop"></canvas></div></div></div></div>{% endif %}
 </div>
@@ -71,6 +84,14 @@ if (g.top && g.top.length) new Chart(document.getElementById('gTop'), { type: 'b
     ...clicable(el => { const t = g.top[el.index]; location.href = '/buscar?contrato={{ c.id }}&q=' + encodeURIComponent(t.item); }),
     plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => 'Acumulado: ' + fmtPesos(c.raw), footer: it => { const t = g.top[it[0].dataIndex]; return t.contrato ? 'Contratado: ' + fmtPesos(t.contrato) + ' (' + fmtPct(t.acumulado / t.contrato * 100) + ')' : 'Sin monto contratado'; } } } },
     scales: { x: { ticks: { callback: fmtM } }, y: { grid: { display: false } } } } });
+if (g.reaj_mes) {
+  new Chart(document.getElementById('gReajMes'), { type: 'bar', data: { labels: g.labels, datasets: [{ label: 'Reajuste del mes', data: g.reaj_mes, backgroundColor: SERIES[1] }] },
+    options: { ...clicable(abrir), plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw), footer: it => { const p = g.reaj_pct[it[0].dataIndex]; return p == null ? '' : 'Reajuste aplicado: ' + p.toLocaleString('es-CL', { maximumFractionDigits: 3 }) + '%'; } } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+  new Chart(document.getElementById('gReajAcum'), { type: 'line', data: { labels: g.labels, datasets: [{ label: 'Reajustes acumulados', data: g.reaj_acum, borderColor: SERIES[1], backgroundColor: SERIES[1], fill: { target: 'origin', above: 'rgba(244,114,48,.08)' } }] },
+    options: { ...clicable(abrir), plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmtPesos(c.raw) } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+}
 const f = document.getElementById('filtroPartida');
 if (f) f.oninput = () => { const q = f.value.toLowerCase(); document.querySelectorAll('#tablaPartidas tbody tr').forEach(tr => tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none'); };
 </script>

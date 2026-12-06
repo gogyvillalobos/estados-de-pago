@@ -45,6 +45,12 @@
       <div class="card-body"><div class="grafico alto-2"><canvas id="gMontos"></canvas></div></div></div>
     <div class="card"><div class="card-header d-flex justify-content-between"><span>Avance financiero acumulado (%)</span><span class="ayuda-grafico fw-normal">sobre el monto de cada contrato</span></div>
       <div class="card-body"><div class="grafico alto-1"><canvas id="gAvance"></canvas></div></div></div>
+    {% if hay_reajustes %}<div class="row g-3 mt-0">
+      <div class="col-md-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Reajustes netos pagados por mes</span><span class="fw-normal text-small text-nowrap ms-2">{{ anio }}: {{ total_reaj|money }}</span></div>
+        <div class="card-body"><div class="grafico alto-1"><canvas id="gReajMes"></canvas></div></div></div></div>
+      <div class="col-md-6"><div class="card h-100"><div class="card-header">Reajustes netos acumulados</div>
+        <div class="card-body"><div class="grafico alto-1"><canvas id="gReajAcum"></canvas></div></div></div></div>
+    </div>{% endif %}
   </div>
   <div class="col-xl-4">
     <div class="card mb-3"><div class="card-header d-flex justify-content-between"><span>Flujo de aprobación</span><a class="text-small fw-normal" href="{{ url_for('estados.lista', detenidos=1) }}">Ver detenidos</a></div>
@@ -102,5 +108,18 @@ new Chart(document.getElementById('gAvance'), {
     plugins: { legend: { display: series.length > 1 }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtPct(c.raw)}` } } },
     scales: { y: { beginAtZero: true, suggestedMax: 100, ticks: { callback: v => v + '%' } }, x: { grid: { display: false } } } }
 });
+if (document.getElementById('gReajMes')) {
+  const abrirEP = (el, ch) => { const id = ch.data.datasets[el.datasetIndex].ids[el.index]; if (id) location.href = '/estados/' + id; };
+  new Chart(document.getElementById('gReajMes'), { type: 'bar',
+    data: { labels: meses, datasets: series.map(s => ({ label: s.label, data: s.reaj_mes, backgroundColor: color(s), borderColor: '#fff', borderWidth: { top: 2 }, ids: s.ids })) },
+    options: { ...clicable(abrirEP), interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: series.length > 1 }, tooltip: { callbacks: { label: c => c.raw == null ? null : `${c.dataset.label}: ${fmtPesos(c.raw)}`,
+        footer: items => items.length > 1 ? 'Total: ' + fmtPesos(items.reduce((a, i) => a + (i.raw || 0), 0)) : '' } } },
+      scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { callback: fmtM } } } } });
+  new Chart(document.getElementById('gReajAcum'), { type: 'line',
+    data: { labels: meses, datasets: series.map(s => ({ label: s.label, data: s.reaj_acum, borderColor: color(s), backgroundColor: color(s), spanGaps: true, ids: s.ids })) },
+    options: { ...clicable(abrirEP), plugins: { legend: { display: series.length > 1 }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtPesos(c.raw)}` } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: fmtM } }, x: { grid: { display: false } } } } });
+}
 </script>
 {% endblock %}
