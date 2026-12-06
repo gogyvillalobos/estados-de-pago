@@ -1,0 +1,10 @@
+{% extends "correo/_base.html" %}
+{% block cuerpo %}
+<p>Se cargaron estados de pago con <b>alertas críticas</b> abiertas:</p>
+{% for ep, alertas in filas %}
+<h3 style="font-size:15px;margin:18px 0 6px">{{ ep.contrato.codigo }} · EP N° {{ ep.numero or '—' }} · {{ ep.periodo }}</h3>
+<ul style="padding-left:18px;margin:0">{% for a in alertas[:10] %}<li style="margin-bottom:6px;font-size:14px">{{ a.mensaje }}</li>{% endfor %}</ul>
+{% if alertas|length > 10 %}<p style="font-size:13px;color:#667085">… y {{ alertas|length - 10 }} más.</p>{% endif %}
+{% if base %}<p><a href="{{ base }}/estados/{{ ep.id }}" style="color:#257de0">Abrir el EP</a></p>{% endif %}
+{% endfor %}
+{% endblock %}

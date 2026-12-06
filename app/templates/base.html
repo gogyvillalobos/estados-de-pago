@@ -33,6 +33,7 @@
     <div class="seccion">Administración</div>
     {{ item('admin.usuarios', 'bi-people', 'Usuarios', ep_.startswith('admin.usuario')) }}
     {{ item('admin.bitacora', 'bi-journal-text', 'Bitácora', ep_ == 'admin.bitacora') }}
+    {{ item('admin.configuracion', 'bi-gear', 'Configuración', ep_ == 'admin.configuracion') }}
     {% endif %}
   </nav>
   <div class="pie">Contratos · EP · Alertas</div>

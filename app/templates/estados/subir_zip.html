@@ -146,7 +146,7 @@ async function procesar(archivos) {
   const ids = [...new Set(eps.map(r => r.ep_id))];
   if (ids.length) {
     document.getElementById('estado-txt').textContent = 'Recalculando alertas…';
-    await fetch('/api/carpeta', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ ep_ids: ids }) });
+    await fetch('/api/carpeta', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ ep_ids: ids, nuevos: [...new Set(eps.filter(r => r.accion === 'creado' || r.accion === 'reemplazado').map(r => r.ep_id))] }) });
   }
   const cuenta = a => resultados.filter(r => r.accion === a).length;
   document.getElementById('estado-txt').textContent = 'Listo';

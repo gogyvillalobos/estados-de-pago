@@ -103,6 +103,7 @@ def subir():
 
     revisar = [x for x in resultados if x["accion"] == "revisar"]
     guardados = [x for x in resultados if x["accion"] in ("creado", "reemplazado")]
+    _avisar([x["ep_id"] for x in guardados if x.get("ep_id")])
     for x in resultados:
         cat = {"creado": "success", "reemplazado": "success", "omitido": "info", "revisar": "info"}.get(x["accion"], "danger")
         if x.get("criticas"):
@@ -294,9 +295,22 @@ def api_carpeta():
     for eid in ids:
         ep = db.session.get(EstadoPago, eid)
         if ep:
+            extraer_pendientes(ep)
             analizar(ep)
     db.session.commit()
+    _avisar([int(i) for i in datos.get("nuevos", []) if str(i).isdigit()])
     return jsonify({"ok": True})
+
+
+def _avisar(ids):
+    """Correo con las alertas críticas de los EP recién cargados (si está configurado)."""
+    try:
+        from .correo import notificar_carga
+        res = notificar_carga(ids)
+        if res and not res[0]:
+            print(f"[estados-de-pago] correo no enviado: {res[1]}")
+    except Exception as e:
+        print(f"[estados-de-pago] error al enviar correo: {e}")
 
 
 @bp.route("/documentos/<int:did>")

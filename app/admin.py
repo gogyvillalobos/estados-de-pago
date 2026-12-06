@@ -131,3 +131,51 @@ def bitacora():
     pagina = request.args.get("page", 1, type=int)
     q = Bitacora.query.order_by(Bitacora.fecha.desc()).paginate(page=pagina, per_page=50)
     return render_template("admin/bitacora.html", q=q)
+
+
+@bp.route("/configuracion", methods=["GET", "POST"])
+@admin_required
+def configuracion():
+    from .models import ESTADOS_EP, PLAZOS_FLUJO, config_get, config_set
+    from . import correo
+    cfg = correo.config()
+    if request.method == "POST":
+        accion = request.form.get("accion")
+        if accion == "plazos":
+            plazos = {}
+            for e in ESTADOS_EP:
+                v = request.form.get(f"plazo_{e}", type=int)
+                if v and v > 0:
+                    plazos[e] = v
+            config_set("plazos_flujo", plazos)
+            registrar("configuracion", "plazos del flujo")
+            flash("Plazos actualizados.", "success")
+        elif accion in ("correo", "prueba", "mensual_ahora"):
+            if accion == "correo":
+                clave = (request.form.get("api_key") or "").strip()
+                cfg.update({"activo": bool(request.form.get("activo")),
+                            "remitente": (request.form.get("remitente") or "").strip() or correo.DEFECTO["remitente"],
+                            "destinatarios": (request.form.get("destinatarios") or "").strip(),
+                            "al_cargar": bool(request.form.get("al_cargar")),
+                            "mensual": bool(request.form.get("mensual")),
+                            "dia_mensual": min(28, max(1, request.form.get("dia_mensual", type=int) or 1))})
+                if clave and not clave.startswith("•"):
+                    cfg["api_key"] = clave
+                if request.form.get("borrar_clave"):
+                    cfg["api_key"] = ""
+                config_set("correo", cfg)
+                registrar("configuracion", "correo")
+                flash("Configuración de correo guardada.", "success")
+            elif accion == "prueba":
+                ok, msg = correo.enviar("Prueba de la plataforma de estados de pago",
+                                        "<p>Si recibes este correo, los avisos están bien configurados.</p>", cfg)
+                flash(("Correo de prueba enviado. " if ok else "No se pudo enviar. ") + msg, "success" if ok else "danger")
+            else:
+                ok, msg = correo.resumen_mensual(forzar=True)
+                flash(("Resumen enviado. " if ok else "No se pudo enviar. ") + msg, "success" if ok else "danger")
+        db.session.commit()
+        return redirect(url_for("admin.configuracion"))
+    plazos = {**PLAZOS_FLUJO, **(config_get("plazos_flujo") or {})}
+    clave = cfg.get("api_key") or ""
+    return render_template("admin/configuracion.html", estados=[e for e in ESTADOS_EP if e != "Pagado"],
+                           plazos=plazos, cfg=cfg, clave_mask=("•" * 8 + clave[-4:]) if clave else "")

@@ -260,3 +260,28 @@ def test_control_documental(app, admin):
     r = admin.get("/buscar?q=vencimiento").get_data(as_text=True)
     assert "bg.pdf" in r and "<mark>" in r
     assert admin.get("/panel").status_code == 200
+
+
+def test_configuracion_correo(app, admin, monkeypatch):
+    from app import correo
+    enviados = []
+    monkeypatch.setattr(correo, "enviar", lambda asunto, html, cfg=None: (enviados.append((asunto, html)) or (True, "ok")))
+    r = admin.post("/admin/configuracion", {"accion": "correo", "activo": "1", "api_key": "re_prueba1234",
+                                            "destinatarios": "a@b.cl", "al_cargar": "1", "mensual": "1", "dia_mensual": "1"}, follow_redirects=True)
+    assert "••••••••1234" in r.get_data(as_text=True)
+    admin.post("/admin/configuracion", {"accion": "plazos", "plazo_Recibido": "5"}, follow_redirects=True)
+    admin.post("/contratos/nuevo", {"codigo": "C-1", "nombre": "Edificio"}, follow_redirects=True)
+    ene = excel_simple("Enero 2026", 1)
+    feb = excel_simple("Febrero 2026", 2, filas=[
+        ("1.1", "Excavación", "m3", 100, 10000, 1000000, 450000, 100000, 550000),
+        ("1.2", "Hormigón", "m3", 50, 80000, 4000000, 800000, 400000, 1200000)])
+    admin.post("/estados/subir", {"contrato_id": "1", "archivos": [(io.BytesIO(ene), "e.xlsx"), (io.BytesIO(feb), "f.xlsx")]},
+               content_type="multipart/form-data", follow_redirects=True)
+    admin.get("/panel")  # el resumen mensual se envía una sola vez
+    admin.get("/panel")
+    asuntos = [a for a, _ in enviados]
+    assert sum("crítica" in a for a in asuntos) == 1
+    assert sum("Resumen mensual" in a for a in asuntos) == 1
+    with app.app_context():
+        from app.models import config_get
+        assert config_get("plazos_flujo")["Recibido"] == 5

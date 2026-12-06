@@ -89,6 +89,17 @@ def create_app(config=None):
             flash("Debes definir una nueva contraseña antes de continuar.", "warning")
             return redirect(url_for("auth.cambiar_password"))
 
+    @app.before_request
+    def correo_mensual():
+        if (current_user.is_authenticated and request.method == "GET"
+                and request.endpoint in ("reportes.dashboard", "estados.lista")):
+            try:
+                from .correo import resumen_mensual
+                resumen_mensual()
+            except Exception as e:
+                db.session.rollback()
+                print(f"[estados-de-pago] resumen mensual: {e}")
+
     @app.route("/")
     def index():
         return redirect(url_for("reportes.dashboard"))

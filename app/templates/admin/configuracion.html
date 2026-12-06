@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block content %}
+<h1 class="titulo-pagina mb-3">Configuración</h1>
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card"><div class="card-header"><i class="bi bi-envelope"></i> Correos de resumen</div><div class="card-body">
+      <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="correo">
+        <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="activo" id="activo" {% if cfg.activo %}checked{% endif %}>
+          <label class="form-check-label" for="activo"><b>Enviar correos</b></label></div>
+        <div class="mb-3"><label class="form-label">Clave API de Resend</label>
+          <input name="api_key" class="form-control" autocomplete="off" placeholder="re_..." value="{{ clave_mask }}">
+          <div class="form-text">Se obtiene gratis en resend.com → API Keys. {% if clave_mask %}<label class="ms-2"><input type="checkbox" name="borrar_clave"> borrar la clave guardada</label>{% endif %}</div></div>
+        <div class="mb-3"><label class="form-label">Destinatarios</label>
+          <input name="destinatarios" class="form-control" placeholder="correo1@empresa.cl, correo2@empresa.cl" value="{{ cfg.destinatarios }}">
+          <div class="form-text">Separados por coma. Mientras no verifiques un dominio propio en Resend, solo puedes enviar al correo con el que creaste la cuenta de Resend.</div></div>
+        <div class="mb-3"><label class="form-label">Remitente</label>
+          <input name="remitente" class="form-control" value="{{ cfg.remitente }}">
+          <div class="form-text">Déjalo así (onboarding@resend.dev) hasta verificar un dominio propio en Resend.</div></div>
+        <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="al_cargar" id="al_cargar" {% if cfg.al_cargar %}checked{% endif %}>
+          <label class="form-check-label" for="al_cargar">Avisar al cargar un EP que tenga alertas críticas (un solo correo por carga)</label></div>
+        <div class="form-check mb-3 d-flex flex-wrap align-items-center gap-2"><input class="form-check-input" type="checkbox" name="mensual" id="mensual" {% if cfg.mensual %}checked{% endif %}>
+          <label class="form-check-label" for="mensual">Resumen mensual a partir del día</label>
+          <input type="number" name="dia_mensual" min="1" max="28" class="form-control form-control-sm" style="width:70px" value="{{ cfg.dia_mensual }}"> <span class="text-small text-muted">de cada mes</span></div>
+        <button class="btn btn-primary">Guardar</button>
+      </form>
+      <hr>
+      <div class="d-flex flex-wrap gap-2">
+        <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="prueba"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-send"></i> Enviar correo de prueba</button></form>
+        <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="mensual_ahora"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-calendar-check"></i> Enviar resumen mensual ahora</button></form>
+      </div>
+      <p class="text-small text-muted mt-2 mb-0">El resumen mensual se envía una vez al mes, la primera vez que alguien abre el panel desde el día indicado.</p>
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card"><div class="card-header"><i class="bi bi-hourglass-split"></i> Plazos del flujo de aprobación</div><div class="card-body">
+      <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="plazos">
+        <p class="text-small text-muted">Días máximos en cada etapa. Si un EP los supera, aparece como <b>detenido</b> en el panel.</p>
+        {% for e in estados %}<div class="row align-items-center mb-2"><label class="col-6 col-form-label">{{ e }}</label>
+          <div class="col-6"><div class="input-group input-group-sm"><input type="number" min="1" name="plazo_{{ e }}" class="form-control" value="{{ plazos.get(e, '') }}"><span class="input-group-text">días</span></div></div></div>{% endfor %}
+        <button class="btn btn-primary btn-sm mt-2">Guardar plazos</button>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

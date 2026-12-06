@@ -1,0 +1,13 @@
+{% extends "correo/_base.html" %}
+{% block cuerpo %}
+<h2 style="font-size:18px;margin:0 0 12px">Resumen · {{ periodo }}</h2>
+<table style="width:100%;border-collapse:collapse;font-size:13px">
+<tr style="color:#667085;text-align:left"><th style="padding:6px;border-bottom:1px solid #e6e9ef">Contrato</th><th style="padding:6px;border-bottom:1px solid #e6e9ef">Estado</th><th style="padding:6px;border-bottom:1px solid #e6e9ef;text-align:right">Período</th><th style="padding:6px;border-bottom:1px solid #e6e9ef;text-align:right">Acumulado</th></tr>
+{% for ep in eps %}<tr><td style="padding:6px;border-bottom:1px solid #f0f2f5">{{ ep.contrato.codigo }} · N° {{ ep.numero or '—' }}</td><td style="padding:6px;border-bottom:1px solid #f0f2f5">{{ ep.estado }}</td>
+<td style="padding:6px;border-bottom:1px solid #f0f2f5;text-align:right">{{ ep.monto_periodo|money }}</td><td style="padding:6px;border-bottom:1px solid #f0f2f5;text-align:right">{{ ep.monto_acumulado|money }}</td></tr>{% endfor %}
+</table>
+<p style="font-size:14px;margin-top:16px">Alertas abiertas: <b style="color:#d92d20">{{ abiertas.get('critica', 0) }} críticas</b>, {{ abiertas.get('advertencia', 0) }} advertencias, {{ abiertas.get('info', 0) }} informativas.</p>
+{% if detenidos %}<p style="font-size:14px"><b>{{ detenidos|length }} EP sobre el plazo de su etapa:</b></p><ul style="font-size:13px">{% for ep, dias, lim in detenidos[:10] %}<li>{{ ep.contrato.codigo }} {{ ep.periodo }}: {{ ep.estado }} hace {{ dias }} días (plazo {{ lim }})</li>{% endfor %}</ul>{% endif %}
+{% if boletas %}<p style="font-size:14px"><b>Boletas de garantía por vencer:</b></p><ul style="font-size:13px">{% for c in boletas %}<li>{{ c.codigo }}: {{ c.boleta_vencimiento.strftime('%d-%m-%Y') }} ({% if c.dias_boleta < 0 %}vencida{% else %}en {{ c.dias_boleta }} días{% endif %})</li>{% endfor %}</ul>{% endif %}
+{% if base %}<p><a href="{{ base }}/informe?anio={{ anio }}&mes={{ mes }}" style="color:#257de0">Ver el informe completo del mes</a></p>{% endif %}
+{% endblock %}
