@@ -162,6 +162,8 @@ class EstadoPago(db.Model):
 
     historial = db.relationship("HistorialEstado", backref="estado_pago", lazy="dynamic",
                                 cascade="all, delete-orphan", order_by="HistorialEstado.fecha.desc()")
+    correcciones = db.relationship("Correccion", backref="estado_pago", lazy="dynamic",
+                                   cascade="all, delete-orphan", order_by="Correccion.id")
 
     @property
     def dias_en_estado(self):
@@ -340,3 +342,20 @@ def config_set(clave, valor):
         c.valor = texto
     else:
         db.session.add(Configuracion(clave=clave, valor=texto))
+
+
+class Correccion(db.Model):
+    """Corrección manual de una cifra o texto de un EP (partida o carátula), con su valor original."""
+    __tablename__ = "correcciones"
+    id = db.Column(db.Integer, primary_key=True)
+    estado_pago_id = db.Column(db.Integer, db.ForeignKey("estados_pago.id"), nullable=False, index=True)
+    partida_id = db.Column(db.Integer)  # None = valor de carátula
+    fila_excel = db.Column(db.Integer)
+    item = db.Column(db.Text)
+    campo = db.Column(db.String(60), nullable=False)
+    valor_anterior = db.Column(db.Text)
+    valor_nuevo = db.Column(db.Text)
+    motivo = db.Column(db.Text)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    usuario = db.relationship("Usuario")
+    fecha = db.Column(db.DateTime, default=ahora)

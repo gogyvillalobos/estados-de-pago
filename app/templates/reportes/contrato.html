@@ -6,7 +6,8 @@
     <h1 class="titulo-pagina">{{ c.nombre }}</h1>
     <div class="subtitulo">{{ [c.mandante, ('Contratista: ' ~ c.contratista) if c.contratista else None]|select|join(' · ') }}{% if c.fecha_inicio %} · {{ c.fecha_inicio.strftime('%d-%m-%Y') }} a {{ c.fecha_termino.strftime('%d-%m-%Y') if c.fecha_termino else '—' }}{% endif %}</div></div>
   <div class="d-flex gap-2">
-    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_contrato', cid=c.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
+    {% if current_user.es_admin %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('correcciones.exportar_contrato', cid=c.id) }}" title="Excel originales de todos los EP, con las correcciones aplicadas"><i class="bi bi-file-earmark-zip"></i> Excel de los EP (.zip)</a>{% endif %}
+<a class="btn btn-sm btn-outline-primary" href="{{ url_for('reportes.exportar_contrato', cid=c.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
     {% if current_user.es_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('contratos.editar', cid=c.id) }}"><i class="bi bi-pencil"></i> Editar</a>{% endif %}
   </div>
 </div>

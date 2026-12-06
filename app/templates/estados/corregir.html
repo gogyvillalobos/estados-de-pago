@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+  <div><div class="text-small"><a href="{{ url_for('estados.detalle', eid=ep.id) }}">{{ ep.contrato.codigo }} · EP N° {{ ep.numero or '—' }} · {{ ep.periodo }}</a></div>
+    <h1 class="titulo-pagina">Corregir cifras del EP</h1>
+    <div class="subtitulo">Modifica solo lo que necesites. Cada cambio queda registrado con su valor original, y las alertas se recalculan al guardar.</div></div>
+  <a class="btn btn-sm btn-outline-primary" href="{{ url_for('correcciones.exportar', eid=ep.id) }}"><i class="bi bi-file-earmark-excel"></i> Descargar Excel{{ ' corregido' if correcciones }}</a>
+</div>
+
+<form method="post" id="fCorregir">{{ csrf() }}
+<div class="card mb-3"><div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center"><span>Partidas</span>
+  <input id="filtro" class="form-control form-control-sm" style="max-width:260px" placeholder="Filtrar por ítem o descripción…"></div>
+<div class="table-responsive table-scroll" style="max-height:65vh">
+<table class="table table-sm tabla-compacta mb-0 text-small tabla-edicion">
+<thead><tr><th>Fila</th>{% for c in editables %}<th class="{{ '' if c in textos else 'num' }}">{{ nombres[c] }}</th>{% endfor %}</tr></thead>
+<tbody>{% for p in partidas %}<tr class="{{ 'fila-' ~ p.tipo_fila if p.tipo_fila != 'partida' }}">
+  <td class="text-muted">{{ p.fila_excel or '' }}</td>
+  {% for c in editables %}{% set v = p[c] %}<td><input name="p_{{ p.id }}_{{ c }}" data-orig="{{ txt(v) }}" value="{{ txt(v) }}"
+     class="form-control form-control-sm {{ '' if c in textos else 'text-end' }}" style="min-width:{{ '220px' if c == 'descripcion' else ('70px' if c in ('item', 'unidad') else '120px') }}"></td>{% endfor %}
+</tr>{% endfor %}</tbody></table></div></div>
+
+<div class="card mb-3"><div class="card-header">Valores de carátula</div><div class="card-body"><div class="row g-2">
+  {% for clave, _ in etiquetas %}{% set v = ep.resumen.get(clave) %}
+  <div class="col-md-4 col-xl-3"><label class="form-label text-small mb-1">{{ nombres_caratula.get(clave, clave) }}</label>
+    <input name="r_{{ clave }}" data-orig="{{ txt(v) }}" value="{{ txt(v) }}" class="form-control form-control-sm text-end"></div>{% endfor %}
+</div></div></div>
+
+<div class="card mb-3 sticky-bottom shadow-sm"><div class="card-body d-flex flex-wrap gap-2 align-items-center">
+  <span id="nCambios" class="badge text-bg-secondary">0 cambios</span>
+  <input name="motivo" class="form-control form-control-sm flex-grow-1" style="max-width:520px" placeholder="Motivo de la corrección (obligatorio)" required>
+  <button class="btn btn-primary btn-sm" id="btnGuardar" disabled><i class="bi bi-check2"></i> Guardar correcciones</button>
+  <a href="{{ url_for('estados.detalle', eid=ep.id) }}" class="btn btn-sm btn-outline-secondary">Cancelar</a>
+</div></div>
+</form>
+
+{% if correcciones %}
+<div class="card"><div class="card-header">Historial de correcciones</div><div class="table-responsive">
+<table class="table table-sm tabla-compacta mb-0 text-small"><thead><tr><th>Fecha</th><th>Usuario</th><th>Ítem / concepto</th><th>Campo</th><th class="num">Antes</th><th class="num">Después</th><th>Motivo</th></tr></thead>
+<tbody>{% for k in correcciones %}<tr><td>{{ k.fecha|fecha }}</td><td>{{ k.usuario.nombre if k.usuario else '' }}</td><td>{{ k.item or '' }}</td>
+<td>{{ nombres.get(k.campo) or nombres_caratula.get(k.campo.split(':')[-1], k.campo) }}</td><td class="num text-danger">{{ k.valor_anterior or '(vacío)' }}</td><td class="num text-success">{{ k.valor_nuevo or '(vacío)' }}</td><td>{{ k.motivo or '' }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% endif %}
+<style>.tabla-edicion td{padding:2px 3px}.tabla-edicion input{font-size:.78rem;padding:.15rem .35rem}.tabla-edicion input.cambiado,input.cambiado{background:var(--celda-alerta);border-color:var(--warn)}</style>
+<script>
+const form = document.getElementById('fCorregir');
+const inputs = [...form.querySelectorAll('input[data-orig]')];
+const contar = () => { const n = inputs.filter(i => i.value.trim() !== i.dataset.orig).length;
+  document.getElementById('nCambios').textContent = n + (n === 1 ? ' cambio' : ' cambios');
+  document.getElementById('btnGuardar').disabled = !n; };
+inputs.forEach(i => i.addEventListener('input', () => { i.classList.toggle('cambiado', i.value.trim() !== i.dataset.orig); contar(); }));
+// Solo se envían los campos modificados
+form.addEventListener('submit', () => inputs.forEach(i => { if (i.value.trim() === i.dataset.orig) i.disabled = true; }));
+document.getElementById('filtro').oninput = e => { const q = e.target.value.toLowerCase();
+  form.querySelectorAll('tbody tr').forEach(tr => tr.style.display = [...tr.querySelectorAll('input')].some(i => i.value.toLowerCase().includes(q)) ? '' : 'none'); };
+</script>
+{% endblock %}

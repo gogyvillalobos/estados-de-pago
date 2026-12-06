@@ -78,6 +78,8 @@ def create_app(config=None):
     app.register_blueprint(contratos_bp)
     app.register_blueprint(estados_bp)
     app.register_blueprint(reportes_bp)
+    from .correcciones import bp as correcciones_bp
+    app.register_blueprint(correcciones_bp)
 
     @app.before_request
     def forzar_cambio_password():
