@@ -1,4 +1,4 @@
-# Plataforma de Estados de Pago
+# Gestión de Contrato
 
 Aplicación web para cargar, analizar y controlar estados de pago (EP) mensuales por contrato.
 

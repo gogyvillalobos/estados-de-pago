@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#13294b">
-<title>{% block title %}Estados de Pago{% endblock %}</title>
+<title>{% block title %}Gestión de Contrato{% endblock %}</title>
 <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
 <link href="/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
 <link href="/vendor/app/app.css?v=4" rel="stylesheet">
@@ -16,7 +16,7 @@
 {% set ep_ = request.endpoint or '' %}
 {% macro item(endpoint, icono, texto, activo) %}<a class="nav-link {{ 'active' if activo }}" href="{{ url_for(endpoint) }}"><i class="bi {{ icono }}"></i> {{ texto }}</a>{% endmacro %}
 <aside class="sidebar offcanvas-lg offcanvas-start d-flex flex-column" tabindex="-1" id="menu">
-  <div class="marca"><span class="logo"><i class="bi bi-clipboard-data"></i></span> Estados de Pago
+  <div class="marca"><span class="logo"><i class="bi bi-clipboard-data"></i></span> Gestión de Contrato
     <button type="button" class="btn-close btn-close-white ms-auto d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#menu"></button></div>
   <nav class="nav flex-column">
     {% if current_user.es_mandante %}

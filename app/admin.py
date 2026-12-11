@@ -177,7 +177,7 @@ def configuracion():
                 registrar("configuracion", "correo")
                 flash("Configuración de correo guardada.", "success")
             elif accion == "prueba":
-                ok, msg = correo.enviar("Prueba de la plataforma de estados de pago",
+                ok, msg = correo.enviar("Prueba de la plataforma Gestión de Contrato",
                                         "<p>Si recibes este correo, los avisos están bien configurados.</p>", cfg)
                 flash(("Correo de prueba enviado. " if ok else "No se pudo enviar. ") + msg, "success" if ok else "danger")
             else:

@@ -8,12 +8,15 @@ from flask import render_template, url_for
 
 from .models import db, EstadoPago, Alerta, Contrato, MESES, config_get, config_set
 
-DEFECTO = {"activo": False, "api_key": "", "remitente": "Estados de Pago <onboarding@resend.dev>",
+DEFECTO = {"activo": False, "api_key": "", "remitente": "Gestión de Contrato <onboarding@resend.dev>",
            "destinatarios": "", "al_cargar": True, "mensual": True, "dia_mensual": 1}
 
 
 def config():
-    return {**DEFECTO, **(config_get("correo") or {})}
+    cfg = {**DEFECTO, **(config_get("correo") or {})}
+    if cfg.get("remitente") == "Estados de Pago <onboarding@resend.dev>":  # nombre anterior del sitio
+        cfg["remitente"] = DEFECTO["remitente"]
+    return cfg
 
 
 def destinatarios(cfg=None):
