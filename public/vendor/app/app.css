@@ -40,6 +40,7 @@ a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: un
 /* ---------- Layout ---------- */
 .sidebar { width: var(--sidebar-w); background: linear-gradient(180deg, var(--navy) 0%, var(--navy-2) 100%); color: #cfd8e6; }
 @media (min-width: 992px) { .sidebar { position: fixed; inset: 0 auto 0 0; } .contenido { margin-left: var(--sidebar-w); } }
+
 .sidebar .marca { color: #fff; font-weight: 700; font-size: 1.05rem; letter-spacing: .2px; padding: 1.25rem 1.25rem .75rem; display: flex; gap: .6rem; align-items: center; }
 .sidebar .marca .logo { width: 34px; height: 34px; border-radius: 10px; background: rgba(255,255,255,.12); display: grid; place-items: center; font-size: 1.1rem; }
 .sidebar .seccion { font-size: .68rem; text-transform: uppercase; letter-spacing: .8px; color: #8fa3c0; padding: 1rem 1.25rem .35rem; }
@@ -118,3 +119,19 @@ tr.fila-alerta td { background: var(--fila-alerta); }
 .ff-fis{background:var(--series-1)}.ff-fin{background:var(--series-2)}
 .leyenda-ff{font-weight:400;font-size:.7rem;color:var(--bs-secondary-color);margin-left:.35rem}
 .leyenda-ff i{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 2px 0 4px}
+
+/* El menú siempre cabe: se compacta en pantallas bajas y, si aun así no cabe, tiene su propio scroll */
+@media (min-width: 992px) { .sidebar { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; } }
+.sidebar nav { flex: 0 0 auto; }
+.sidebar .offcanvas-body, .sidebar { min-height: 0; }
+@media (max-height: 860px) {
+  .sidebar .marca { padding: .9rem 1.25rem .5rem; }
+  .sidebar .seccion { padding: .6rem 1.25rem .2rem; }
+  .sidebar .nav-link { padding: .32rem .8rem; margin: 1px .75rem; }
+  .sidebar .marca { font-size: 1rem; }
+}
+@media (max-height: 680px) {
+  .sidebar .nav-link { padding: .28rem .8rem; font-size: .85rem; }
+  .sidebar .seccion { padding: .45rem 1.25rem .15rem; }
+  .sidebar .pie { display: none; }
+}
